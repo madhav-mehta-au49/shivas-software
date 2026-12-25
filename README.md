@@ -20,8 +20,9 @@ All data is saved locally on the device (localStorage) — no internet or backen
 
 ## Run it
 
+From the repository root, run:
+
 ```bash
-cd saloon-app
 npm install
 npm run dev
 ```
