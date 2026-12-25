@@ -15,3 +15,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Shiva’s Salon desk demo
+
+Read [the project document index](docs/README.md), the [PRD](docs/PRD.md) and [phase plan](docs/PHASE_PLAN.md) before implementation. Read the design, architecture, data, security, code style and testing documents relevant to the current phase.
+
+Inspect current code and follow the existing Next.js guidance above. Implement the current phase and validate its gates before advancing. Keep the demo on fictional browser-local data, with Warm Ivory styling and shared calculations for checkout, stock and reports. Record completed checks and limitations in the phase plan. Production decisions follow client discovery.
