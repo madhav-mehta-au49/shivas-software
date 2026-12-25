@@ -7,10 +7,12 @@ export function useStore<T>(store: {
   read: () => T[];
   subscribe: (l: () => void) => () => void;
 }): T[] {
-  const [data, setData] = useState<T[]>(() => store.read());
+  const [data, setData] = useState<T[]>([]);
 
   useEffect(() => {
-    const unsub = store.subscribe(() => setData(store.read()));
+    const refresh = () => setData(store.read());
+    const unsub = store.subscribe(refresh);
+    refresh();
     // Also refresh if another tab changes the same key.
     const onStorage = () => setData(store.read());
     window.addEventListener("storage", onStorage);

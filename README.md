@@ -20,9 +20,10 @@ All data is saved locally on the device (localStorage) — no internet or backen
 
 ## Run it
 
+Run these commands from the repository root.
+
 ```bash
-cd saloon-app
-npm install
+npm ci
 npm run dev
 ```
 
@@ -32,10 +33,13 @@ Then open http://localhost:3000
 
 ```bash
 npm run build
-npm start
 ```
+
+The build writes static pages to `out/`. Serve that folder with a static file server to preview the production output.
 
 ## Data
 
 Sample data (customers, treatments, stock, expenses) auto-seeds on first run.
-Clicking around and using the app saves everything to this browser/device only.
+Demo edits persist in this browser under a versioned storage key.
+
+See [the phase plan](docs/PHASE_PLAN.md) for implementation and test status.

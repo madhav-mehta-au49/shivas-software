@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   clientsStore,
   treatmentsStore,
@@ -65,7 +65,7 @@ export default function Treatments() {
     });
   }, [treatments, filter, fromDate, toDate]);
 
-  function openAdd() {
+  const openAdd = useCallback(() => {
     const first = services[0];
     setForm({
       clientId: clients[0]?.id ?? "",
@@ -78,7 +78,19 @@ export default function Treatments() {
     });
     setItemRows([]);
     setOpen(true);
-  }
+  }, [clients, services]);
+
+  useEffect(() => {
+    function openFromLink() {
+      if (window.location.hash !== "#new-checkout" || !services.length) return;
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      openAdd();
+    }
+
+    openFromLink();
+    window.addEventListener("hashchange", openFromLink);
+    return () => window.removeEventListener("hashchange", openFromLink);
+  }, [openAdd, services.length]);
 
   function onServiceChange(serviceId: string) {
     const svc = services.find((s) => s.id === serviceId);
@@ -229,7 +241,7 @@ export default function Treatments() {
     <div>
       <div className="page-head">
         <div>
-          <div className="page-title">Treatments</div>
+          <h1 className="page-title">Checkout</h1>
           <div className="page-sub">Service + product purchase, payment & bill</div>
         </div>
         <div className="head-actions">
@@ -251,7 +263,7 @@ export default function Treatments() {
             title="To date"
           />
           <button className="btn" onClick={openAdd}>
-            + New Treatment
+            + New Entry
           </button>
         </div>
       </div>

@@ -90,22 +90,42 @@ export interface Expense {
 
 type Listener = () => void;
 
-function createStore<T>(key: string, seed: T[]) {
-  const listeners = new Set<Listener>();
+export const DEMO_STORAGE_KEY = "shivas_desk_demo_v1";
+type Snapshot = { version: 1; collections: Record<string, unknown[]> };
+const listeners = new Set<Listener>();
 
+function readSnapshot(): Snapshot | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
+  if (raw === null) return null;
+
+  const value = JSON.parse(raw) as Partial<Snapshot> | null;
+  if (
+    !value || value.version !== 1 || !value.collections ||
+    typeof value.collections !== "object" || Array.isArray(value.collections) ||
+    !Object.values(value.collections).every(Array.isArray)
+  ) {
+    throw new Error("Invalid demo data");
+  }
+  return value as Snapshot;
+}
+
+function writeSnapshot(snapshot: Snapshot) {
+  window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(snapshot));
+  listeners.forEach((listener) => listener());
+}
+
+function createStore<T>(key: string, seed: T[]) {
   function read(): T[] {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return [...seed];
-      return JSON.parse(raw) as T[];
-    } catch {
-      return [...seed];
-    }
+    return (readSnapshot()?.collections[key] as T[] | undefined) ?? [...seed];
   }
 
   function write(data: T[]) {
-    localStorage.setItem(key, JSON.stringify(data));
-    listeners.forEach((l) => l());
+    const snapshot = readSnapshot() ?? { version: 1, collections: {} };
+    writeSnapshot({
+      ...snapshot,
+      collections: { ...snapshot.collections, [key]: data },
+    });
   }
 
   function subscribe(listener: Listener): () => void {
@@ -135,8 +155,21 @@ export const restocksStore = createStore<Restock>("saloon_restocks", []);
 // Selectors / helpers
 // ---------------------------------------------------------------------------
 
-export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+const businessDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+export function todayISO(now = new Date()): string {
+  const parts = businessDateFormatter.formatToParts(now);
+  return ["year", "month", "day"]
+    .map((type) => parts.find((part) => part.type === type)?.value)
+    .join("-");
+}
+
+export function businessDate(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : todayISO(date);
 }
 
 export function fmtMoney(n: number): string {
@@ -199,69 +232,55 @@ const DEFAULT_SERVICES: Omit<Service, "createdAt">[] = [
   { id: "sv7", name: "Head Massage", category: "Wellness", price: 250, linkedStockId: "s1", deductQty: 1 },
 ];
 
-function seedServicesIfEmpty() {
-  if (!localStorage.getItem("saloon_seeded_services")) {
-    const now = new Date().toISOString();
-    servicesStore.write(DEFAULT_SERVICES.map((s) => ({ ...s, createdAt: now })));
-    localStorage.setItem("saloon_seeded_services", "1");
-  }
-}
-
 export function seedDataIfEmpty() {
-  // Services catalog seeds independently so existing users get it too.
-  seedServicesIfEmpty();
+  if (readSnapshot() !== null) return;
 
-  if (!localStorage.getItem("saloon_seeded")) {
-    const now = new Date();
-    const base = now.toISOString();
-    const d = (daysAgo: number) => {
-      const t = new Date(now);
-      t.setDate(t.getDate() - daysAgo);
-      return t.toISOString();
-    };
-    const inDays = (days: number) => {
-      const t = new Date(now);
-      t.setDate(t.getDate() + days);
-      return t.toISOString().slice(0, 10);
-    };
+  const now = new Date();
+  const base = now.toISOString();
+  const d = (daysAgo: number) => todayISO(new Date(now.getTime() - daysAgo * 86400000));
+  const inDays = (days: number) => d(-days);
 
-    const clients: Client[] = [
-      { id: "c1", name: "Rahul Sharma", phone: "9876543210", email: "rahul@example.com", address: "MG Road", createdAt: d(60) },
-      { id: "c2", name: "Amit Verma", phone: "9812345678", email: "amit@example.com", address: "Station Road", createdAt: d(40) },
-      { id: "c3", name: "Priya Singh", phone: "9898989898", email: "priya@example.com", address: "Civil Lines", createdAt: d(20) },
-    ];
+  const clients: Client[] = [
+    { id: "c1", name: "Rahul (Demo)", phone: "", email: "rahul@example.com", address: "MG Road", createdAt: d(60) },
+    { id: "c2", name: "Amit (Demo)", phone: "", email: "amit@example.com", address: "Station Road", createdAt: d(40) },
+    { id: "c3", name: "Priya (Demo)", phone: "", email: "priya@example.com", address: "Civil Lines", createdAt: d(20) },
+  ];
 
-    const treatments: Treatment[] = [
-      { id: "t1", clientId: "c1", clientName: "Rahul Sharma", service: "Haircut", price: 200, date: d(2), notes: "", discount: 0, paymentMethod: "Cash" },
-      { id: "t2", clientId: "c2", clientName: "Amit Verma", service: "Hair Color", price: 800, date: d(1), notes: "", discount: 50, paymentMethod: "UPI" },
-      { id: "t3", clientId: "c3", clientName: "Priya Singh", service: "Facial", price: 500, date: d(0), notes: "with cleanser", discount: 0, paymentMethod: "Card" },
-      { id: "t4", clientId: "c1", clientName: "Rahul Sharma", service: "Beard Trim", price: 100, date: d(0), notes: "", discount: 0, paymentMethod: "Cash" },
-    ];
+  const treatments: Treatment[] = [
+    { id: "t1", clientId: "c1", clientName: "Rahul (Demo)", service: "Haircut", price: 200, date: d(2), notes: "", discount: 0, paymentMethod: "Cash" },
+    { id: "t2", clientId: "c2", clientName: "Amit (Demo)", service: "Hair Color", price: 800, date: d(1), notes: "", discount: 50, paymentMethod: "UPI" },
+    { id: "t3", clientId: "c3", clientName: "Priya (Demo)", service: "Facial", price: 500, date: d(0), notes: "with cleanser", discount: 0, paymentMethod: "Card" },
+    { id: "t4", clientId: "c1", clientName: "Rahul (Demo)", service: "Beard Trim", price: 100, date: d(0), notes: "", discount: 0, paymentMethod: "Cash" },
+  ];
 
-    const stock: StockItem[] = [
-      { id: "s1", name: "Hair Oil", category: "Oil", quantity: 12, minQuantity: 5, unit: "bottle", purchasePrice: 150, supplier: "Beauty Mart", expiryDate: inDays(300), createdAt: base },
-      { id: "s2", name: "Shampoo", category: "Bath", quantity: 3, minQuantity: 8, unit: "bottle", purchasePrice: 220, supplier: "Beauty Mart", expiryDate: inDays(200), createdAt: base },
-      { id: "s3", name: "Hair Color (Black)", category: "Color", quantity: 10, minQuantity: 4, unit: "pack", purchasePrice: 180, supplier: "ColorHub", expiryDate: inDays(25), createdAt: base },
-      { id: "s4", name: "Razor Blades", category: "Tools", quantity: 40, minQuantity: 20, unit: "pcs", purchasePrice: 10, supplier: "SharpCo", expiryDate: "", createdAt: base },
-      { id: "s5", name: "Body Lotion", category: "Lotion", quantity: 2, minQuantity: 6, unit: "bottle", purchasePrice: 260, supplier: "GlowCare", expiryDate: inDays(120), createdAt: base },
-    ];
+  const stock: StockItem[] = [
+    { id: "s1", name: "Hair Oil", category: "Oil", quantity: 12, minQuantity: 5, unit: "bottle", purchasePrice: 150, supplier: "Beauty Mart", expiryDate: inDays(300), createdAt: base },
+    { id: "s2", name: "Shampoo", category: "Bath", quantity: 3, minQuantity: 8, unit: "bottle", purchasePrice: 220, supplier: "Beauty Mart", expiryDate: inDays(200), createdAt: base },
+    { id: "s3", name: "Hair Color (Black)", category: "Color", quantity: 10, minQuantity: 4, unit: "pack", purchasePrice: 180, supplier: "ColorHub", expiryDate: inDays(25), createdAt: base },
+    { id: "s4", name: "Razor Blades", category: "Tools", quantity: 40, minQuantity: 20, unit: "pcs", purchasePrice: 10, supplier: "SharpCo", expiryDate: "", createdAt: base },
+    { id: "s5", name: "Body Lotion", category: "Lotion", quantity: 2, minQuantity: 6, unit: "bottle", purchasePrice: 260, supplier: "GlowCare", expiryDate: inDays(120), createdAt: base },
+  ];
 
-    const expenses: Expense[] = [
-      { id: "e1", category: "Light Bill", amount: 1200, description: "Electricity", date: d(6), createdAt: base },
-      { id: "e2", category: "Salary", amount: 8000, description: "Staff salary", date: d(1), createdAt: base },
-      { id: "e3", category: "Rent", amount: 5000, description: "Shop rent", date: d(0), createdAt: base },
-    ];
+  const expenses: Expense[] = [
+    { id: "e1", category: "Light Bill", amount: 1200, description: "Electricity", date: d(6), createdAt: base },
+    { id: "e2", category: "Salary", amount: 8000, description: "Staff salary", date: d(1), createdAt: base },
+    { id: "e3", category: "Rent", amount: 5000, description: "Shop rent", date: d(0), createdAt: base },
+  ];
 
-    const restocks: Restock[] = [
-      { id: "r1", stockId: "s1", itemName: "Hair Oil", supplier: "Beauty Mart", quantity: 10, unitCost: 140, date: d(5).slice(0, 10), note: "Monthly purchase", createdAt: base },
-      { id: "r2", stockId: "s2", itemName: "Shampoo", supplier: "Beauty Mart", quantity: 6, unitCost: 210, date: d(3).slice(0, 10), note: "", createdAt: base },
-    ];
+  const restocks: Restock[] = [
+    { id: "r1", stockId: "s1", itemName: "Hair Oil", supplier: "Beauty Mart", quantity: 10, unitCost: 140, date: d(5).slice(0, 10), note: "Monthly purchase", createdAt: base },
+    { id: "r2", stockId: "s2", itemName: "Shampoo", supplier: "Beauty Mart", quantity: 6, unitCost: 210, date: d(3).slice(0, 10), note: "", createdAt: base },
+  ];
 
-    clientsStore.write(clients);
-    treatmentsStore.write(treatments);
-    stockStore.write(stock);
-    expensesStore.write(expenses);
-    restocksStore.write(restocks);
-    localStorage.setItem("saloon_seeded", "1");
-  }
+  writeSnapshot({
+    version: 1,
+    collections: {
+      [clientsStore.key]: clients,
+      [treatmentsStore.key]: treatments,
+      [stockStore.key]: stock,
+      [expensesStore.key]: expenses,
+      [servicesStore.key]: DEFAULT_SERVICES.map((service) => ({ ...service, createdAt: base })),
+      [restocksStore.key]: restocks,
+    },
+  });
 }

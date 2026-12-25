@@ -7,6 +7,7 @@ import {
   treatmentsStore,
   expensesStore,
   todayISO,
+  businessDate,
   fmtMoney,
   treatNet,
 } from "@/lib/store";
@@ -30,11 +31,11 @@ export default function NotificationBell() {
   const low = stock.filter((s) => s.quantity <= s.minQuantity);
   const count = low.length;
 
-  const dayT = today ? treatments.filter((t) => t.date.slice(0, 10) === today) : [];
+  const dayT = today ? treatments.filter((t) => t.paymentMethod && businessDate(t.date) === today) : [];
   const revenue = dayT.reduce((s, t) => s + treatNet(t), 0);
-  const dayE = today ? expenses.filter((e) => e.date.slice(0, 10) === today) : [];
+  const dayE = today ? expenses.filter((e) => businessDate(e.date) === today) : [];
   const cost = dayE.reduce((s, e) => s + e.amount, 0);
-  const profit = revenue - cost;
+  const netCollected = revenue - cost;
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -50,6 +51,7 @@ export default function NotificationBell() {
         className="notif-btn"
         onClick={() => setOpen((o) => !o)}
         aria-label="Notifications"
+        aria-expanded={open}
         title="Notifications"
       >
         <span className="notif-bell" aria-hidden>🔔</span>
@@ -64,10 +66,10 @@ export default function NotificationBell() {
           </div>
 
           {/* Daily summary */}
-          <div className="notif-section-title">Aaj ka summary</div>
+          <div className="notif-section-title">Today’s summary</div>
           <div className="notif-summary">
             <div className="notif-sum-row">
-              <span>Revenue</span>
+              <span>Collections</span>
               <span className="mono green-text">{fmtMoney(revenue)}</span>
             </div>
             <div className="notif-sum-row">
@@ -75,8 +77,8 @@ export default function NotificationBell() {
               <span className="mono red-text">{fmtMoney(cost)}</span>
             </div>
             <div className="notif-sum-row notif-sum-total">
-              <span>Profit</span>
-              <span className="mono">{fmtMoney(profit)}</span>
+              <span>Collections less expenses</span>
+              <span className="mono">{fmtMoney(netCollected)}</span>
             </div>
           </div>
 
@@ -86,7 +88,7 @@ export default function NotificationBell() {
           </div>
           {count === 0 ? (
             <div className="notif-empty">
-              Sab stock theek hai ✅
+              All stock levels are healthy
             </div>
           ) : (
             <ul className="notif-list">
@@ -106,8 +108,8 @@ export default function NotificationBell() {
             </ul>
           )}
 
-          <Link href="/stock" className="notif-foot" onClick={() => setOpen(false)}>
-            Stock manage karo →
+          <Link href="/stock/" className="notif-foot" onClick={() => setOpen(false)}>
+            Review stock →
           </Link>
         </div>
       )}
