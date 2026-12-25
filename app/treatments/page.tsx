@@ -1,614 +1,280 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, CheckCircle2, CreditCard, Minus, Package, Plus, Printer, ReceiptText, Scissors, Search, Smartphone, Trash2, UserRound, Wallet } from "lucide-react";
 import {
-  clientsStore,
-  treatmentsStore,
-  servicesStore,
-  stockStore,
-  uid,
-  todayISO,
-  fmtMoney,
-  fmtDate,
-  treatDiscount,
-  treatPayMethod,
-  treatItems,
-  treatItemsTotal,
-  PaymentMethod,
-  PurchaseItem,
-  Treatment,
+  businessDate, clientsStore, fmtDate, fmtMoney, normalizedPhone, retailPrice,
+  saveCheckout, servicesStore, stockStore, todayISO, treatItems, treatNet,
+  treatmentsStore, uid, type CheckoutLineRequest, type PaymentMethod, type Treatment,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
-import { Modal, EmptyState, Field } from "@/components/UI";
+import "./checkout.css";
 
-const PAY_METHODS: PaymentMethod[] = ["Cash", "UPI", "Card"];
+const METHODS = [
+  { name: "Cash", icon: Wallet }, { name: "UPI", icon: Smartphone }, { name: "Card", icon: CreditCard },
+] as const;
+const EMPTY_CUSTOMER = { name: "", phone: "", birthday: "" };
 
-interface ItemRow {
-  stockId: string;
-  qty: string;
-  unitPrice: string;
-}
-
-const emptyForm = {
-  clientId: "",
-  serviceId: "",
-  price: "",
-  date: "",
-  notes: "",
-  discount: "",
-  paymentMethod: "Cash" as PaymentMethod,
-};
-
-export default function Treatments() {
-  const clients = useStore(clientsStore);
-  const treatments = useStore(treatmentsStore);
+export default function Checkout() {
+  const customers = useStore(clientsStore);
   const services = useStore(servicesStore);
-  const stock = useStore(stockStore);
+  const products = useStore(stockStore);
+  const entries = useStore(treatmentsStore);
+  const [customerId, setCustomerId] = useState("");
+  const [newCustomer, setNewCustomer] = useState(false);
+  const [details, setDetails] = useState(EMPTY_CUSTOMER);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [kind, setKind] = useState<CheckoutLineRequest["kind"]>("service");
+  const [lines, setLines] = useState<CheckoutLineRequest[]>([]);
+  const [discount, setDiscount] = useState("");
+  const [method, setMethod] = useState<PaymentMethod>("");
+  const [reference, setReference] = useState("");
+  const [error, setError] = useState("");
+  const [receiptId, setReceiptId] = useState("");
+  const requestId = useRef("");
+  const submitted = useRef(false);
+  const customerInput = useRef<HTMLInputElement>(null);
+  const receiptHeading = useRef<HTMLHeadingElement>(null);
 
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [billFor, setBillFor] = useState<Treatment | null>(null);
-  const [form, setForm] = useState(emptyForm);
-  const [itemRows, setItemRows] = useState<ItemRow[]>([]);
+  const customer = customers.find(({ id }) => id === customerId);
+  const receipt = entries.find(({ id }) => id === receiptId);
+  const customerTerm = customerSearch.trim().toLowerCase();
+  const phoneTerm = normalizedPhone(customerSearch);
+  const customerMatches = customerTerm ? customers.filter((person) =>
+    person.name.toLowerCase().includes(customerTerm) ||
+    (phoneTerm && normalizedPhone(person.phone).includes(phoneTerm))) : customers;
+  const catalog = kind === "service"
+    ? services.map((service) => ({ ...service, unitPrice: service.price }))
+    : products.map((product) => ({ ...product, unitPrice: retailPrice(product) }));
+  const shown = catalog.filter((item) => item.name.toLowerCase().includes(catalogSearch.trim().toLowerCase()));
+  const cart = lines.map((line) => {
+    const service = line.kind === "service" ? services.find((item) => item.id === line.id) : undefined;
+    const product = line.kind === "product" ? products.find((item) => item.id === line.id) : undefined;
+    const price = service?.price ?? (product && retailPrice(product));
+    return { ...line, name: service?.name ?? product?.name ?? "Unavailable item", price };
+  });
+  const subtotalPaise = cart.reduce((sum, item) => sum + Math.round((item.price ?? 0) * 100) * item.quantity, 0);
+  const discountPaise = /^\d+(\.\d{1,2})?$/.test(discount) ? Math.round(Number(discount) * 100) : 0;
+  const total = Math.max(0, subtotalPaise - discountPaise) / 100;
+  const recent = [...entries].reverse().sort((a, b) =>
+    (b.receipt?.createdAt ?? b.date).localeCompare(a.receipt?.createdAt ?? a.date)).slice(0, 8);
 
-  const filtered = useMemo(() => {
-    const rows = [...treatments].sort((a, b) => (a.date < b.date ? 1 : -1));
-    return rows.filter((t) => {
-      const d = t.date.slice(0, 10);
-      if (filter && !t.clientName.toLowerCase().includes(filter.toLowerCase()))
-        return false;
-      if (fromDate && d < fromDate) return false;
-      if (toDate && d > toDate) return false;
-      return true;
-    });
-  }, [treatments, filter, fromDate, toDate]);
-
-  const openAdd = useCallback(() => {
-    const first = services[0];
-    setForm({
-      clientId: clients[0]?.id ?? "",
-      serviceId: first?.id ?? "",
-      price: first ? String(first.price) : "",
-      date: todayISO(),
-      notes: "",
-      discount: "",
-      paymentMethod: "Cash",
-    });
-    setItemRows([]);
-    setOpen(true);
-  }, [clients, services]);
+  const clearDraft = useCallback(() => {
+    setCustomerId("");
+    setNewCustomer(false);
+    setDetails(EMPTY_CUSTOMER);
+    setCustomerSearch("");
+    setCatalogSearch("");
+    setKind("service");
+    setLines([]);
+    setDiscount("");
+    setMethod("");
+    setReference("");
+    setError("");
+    requestId.current = "";
+  }, []);
 
   useEffect(() => {
-    function openFromLink() {
-      if (window.location.hash !== "#new-checkout" || !services.length) return;
-      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-      openAdd();
+    function onHash() {
+      const hash = window.location.hash;
+      if (hash === "#new-checkout") {
+        submitted.current = false;
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+        setReceiptId("");
+        window.requestAnimationFrame(() => customerInput.current?.focus());
+      } else {
+        if (!hash.startsWith("#receipt-")) submitted.current = false;
+        setReceiptId(hash.startsWith("#receipt-") ? hash.slice(9) : "");
+      }
     }
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
-    openFromLink();
-    window.addEventListener("hashchange", openFromLink);
-    return () => window.removeEventListener("hashchange", openFromLink);
-  }, [openAdd, services.length]);
+  useEffect(() => {
+    if (receiptId) receiptHeading.current?.focus();
+  }, [receiptId, receipt]);
 
-  function onServiceChange(serviceId: string) {
-    const svc = services.find((s) => s.id === serviceId);
-    setForm((f) => ({ ...f, serviceId, price: svc ? String(svc.price) : f.price }));
+  function changeQuantity(lineKind: CheckoutLineRequest["kind"], id: string, change: number) {
+    setError("");
+    setLines((previous) => {
+      const line = previous.find((item) => item.kind === lineKind && item.id === id);
+      if (!line) return change > 0 ? [...previous, { kind: lineKind, id, quantity: change }] : previous;
+      const quantity = line.quantity + change;
+      return quantity > 0
+        ? previous.map((item) => item === line ? { ...item, quantity } : item)
+        : previous.filter((item) => item !== line);
+    });
   }
 
-  function addItemRow() {
-    const s = stock[0];
-    setItemRows((rows) => [
-      ...rows,
-      { stockId: s?.id ?? "", qty: "1", unitPrice: s ? String(s.purchasePrice) : "" },
-    ]);
+  function browseReceipt(id: string) {
+    window.location.hash = `receipt-${id}`;
+    setReceiptId(id);
   }
 
-  function updateItemRow(i: number, patch: Partial<ItemRow>) {
-    setItemRows((rows) =>
-      rows.map((r, idx) => {
-        if (idx !== i) return r;
-        const next = { ...r, ...patch };
-        if (patch.stockId) {
-          const s = stock.find((x) => x.id === patch.stockId);
-          if (s) next.unitPrice = String(s.purchasePrice);
-        }
-        return next;
-      })
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitted.current) return;
+    setError("");
+    if (discount && !/^\d+(\.\d{1,2})?$/.test(discount)) {
+      setError("Enter a discount with up to two decimal places.");
+      return;
+    }
+    if (!method) { setError("Choose Cash, UPI or Card."); return; }
+    submitted.current = true;
+    requestId.current ||= uid();
+    try {
+      const entry = saveCheckout({
+        requestId: requestId.current,
+        customer: newCustomer ? details : { id: customerId },
+        lines, discountPaise, paymentMethod: method, reference,
+      });
+      clearDraft();
+      browseReceipt(entry.id);
+    } catch (problem) {
+      submitted.current = false;
+      setError(problem instanceof Error ? problem.message : "Could not save checkout.");
+    }
+  }
+
+  function returnToCheckout() {
+    submitted.current = false;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    setReceiptId("");
+    window.requestAnimationFrame(() => customerInput.current?.focus());
+  }
+
+  if (receipt) {
+    return (
+      <section className="checkout-receipt-view">
+        <div className="checkout-receipt-actions">
+          <button className="checkout-secondary" onClick={returnToCheckout}>Back to checkout</button>
+          <button className="desk-primary" onClick={() => {
+            document.body.classList.add("printing-receipt");
+            try { window.print(); } finally { document.body.classList.remove("printing-receipt"); }
+          }}><Printer size={17} aria-hidden="true" />Print / Save as PDF</button>
+        </div>
+        <div className="desk-panel checkout-receipt receipt-print">
+          <CheckCircle2 size={24} aria-hidden="true" />
+          <h1 tabIndex={-1} ref={receiptHeading}>{receipt.receipt ? `Receipt ${receipt.receipt.number}` : "Recorded visit"}</h1>
+          <p>Shiva’s Salon · {fmtDate(businessDate(receipt.date))}</p>
+          <p>{receipt.clientName} · {receipt.paymentMethod || "Payment unrecorded"}</p>
+          {receipt.receipt?.reference && <p>Reference {receipt.receipt.reference}</p>}
+          <dl>
+            {receipt.receipt ? receipt.receipt.lines.map((line) => (
+              <div key={`${line.kind}-${line.id}`}><dt>{line.name} × {line.quantity}</dt><dd>{fmtMoney(line.unitPaise * line.quantity / 100)}</dd></div>
+            )) : <>
+              <div><dt>{receipt.service}</dt><dd>{fmtMoney(receipt.price)}</dd></div>
+              {treatItems(receipt).map((item, index) => <div key={`${item.stockId}-${index}`}><dt>{item.name} × {item.qty}</dt><dd>{fmtMoney(item.unitPrice * item.qty)}</dd></div>)}
+            </>}
+            {receipt.discount > 0 && <div><dt>Discount</dt><dd>−{fmtMoney(receipt.discount)}</dd></div>}
+            <div className="checkout-receipt-total"><dt>Total</dt><dd>{fmtMoney(treatNet(receipt))}</dd></div>
+          </dl>
+        </div>
+      </section>
     );
   }
 
-  function removeItemRow(i: number) {
-    setItemRows((rows) => rows.filter((_, idx) => idx !== i));
-  }
-
-  function save(e: React.FormEvent) {
-    e.preventDefault();
-    const client = clients.find((c) => c.id === form.clientId);
-    const svc = services.find((s) => s.id === form.serviceId);
-    if (!client || !svc || !form.price) return;
-
-    // Build purchased items (valid rows only)
-    const items: PurchaseItem[] = itemRows
-      .filter((r) => r.stockId && (parseFloat(r.qty) || 0) > 0)
-      .map((r) => {
-        const s = stock.find((x) => x.id === r.stockId);
-        return {
-          stockId: r.stockId,
-          name: s?.name ?? "Item",
-          qty: parseFloat(r.qty) || 0,
-          unitPrice: parseFloat(r.unitPrice) || 0,
-        };
-      });
-
-    treatmentsStore.write([
-      ...treatments,
-      {
-        id: uid(),
-        clientId: client.id,
-        clientName: client.name,
-        service: svc.name,
-        price: parseFloat(form.price) || 0,
-        date: form.date || todayISO(),
-        notes: form.notes.trim(),
-        discount: parseFloat(form.discount) || 0,
-        paymentMethod: form.paymentMethod,
-        items,
-      },
-    ]);
-
-    // Deduct stock: linked service usage + purchased items
-    const deductions: Record<string, number> = {};
-    if (svc.linkedStockId && svc.deductQty > 0) {
-      deductions[svc.linkedStockId] = (deductions[svc.linkedStockId] || 0) + svc.deductQty;
-    }
-    items.forEach((it) => {
-      deductions[it.stockId] = (deductions[it.stockId] || 0) + it.qty;
-    });
-    if (Object.keys(deductions).length > 0) {
-      const current = stockStore.read();
-      stockStore.write(
-        current.map((s) =>
-          deductions[s.id]
-            ? { ...s, quantity: Math.max(0, s.quantity - deductions[s.id]) }
-            : s
-        )
-      );
-    }
-
-    setOpen(false);
-  }
-
-  function remove(id: string) {
-    if (!confirm("Delete this treatment record?")) return;
-    treatmentsStore.write(treatments.filter((t) => t.id !== id));
-  }
-
-  // ---- Bill computations (visit = same client + same date) ----
-  const billTreatments = billFor
-    ? treatments.filter(
-        (t) =>
-          t.clientId === billFor.clientId &&
-          t.date.slice(0, 10) === billFor.date.slice(0, 10)
-      )
-    : [];
-  const serviceSubtotal = billTreatments.reduce((s, t) => s + t.price, 0);
-  const billItemsList = billTreatments.flatMap((t) => treatItems(t));
-  const itemsSubtotal = billItemsList.reduce((s, i) => s + i.qty * i.unitPrice, 0);
-  const billSubtotal = serviceSubtotal + itemsSubtotal;
-  const billDiscount = billTreatments.reduce((s, t) => s + treatDiscount(t), 0);
-  const billTotal = billSubtotal - billDiscount;
-  const paySet = Array.from(new Set(billTreatments.map((t) => treatPayMethod(t))));
-  const payLabel = paySet.length > 1 ? paySet.join(" / ") : paySet[0] || "Cash";
-
-  function whatsappBill() {
-    if (!billFor) return;
-    const client = clients.find((c) => c.id === billFor.clientId);
-    const lines: string[] = [];
-    lines.push("*Shiva's Saloon*");
-    lines.push("Bill — " + fmtDate(billFor.date));
-    lines.push("Customer: " + billFor.clientName);
-    lines.push("--------------------");
-    billTreatments.forEach((t) => {
-      lines.push(`${t.service} — ${fmtMoney(t.price)}`);
-      if (treatDiscount(t) > 0) lines.push(`  Discount — ${fmtMoney(treatDiscount(t))}`);
-    });
-    if (billItemsList.length > 0) {
-      lines.push("-- Items --");
-      billItemsList.forEach((i) => {
-        lines.push(`${i.name} × ${i.qty} — ${fmtMoney(i.qty * i.unitPrice)}`);
-      });
-    }
-    lines.push("--------------------");
-    lines.push(`Subtotal: ${fmtMoney(billSubtotal)}`);
-    lines.push(`Discount: ${fmtMoney(billDiscount)}`);
-    lines.push(`*Total: ${fmtMoney(billTotal)}*`);
-    lines.push("Payment: " + payLabel);
-    lines.push("Thank you! 💈");
-    const text = encodeURIComponent(lines.join("\n"));
-    const phone = (client?.phone || "").replace(/\D/g, "");
-    const url = phone ? `https://wa.me/91${phone}?text=${text}` : `https://wa.me/?text=${text}`;
-    window.open(url, "_blank");
-  }
-
-  const itemsDraftTotal = itemRows.reduce(
-    (s, r) => s + (parseFloat(r.qty) || 0) * (parseFloat(r.unitPrice) || 0),
-    0
-  );
-
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Checkout</h1>
-          <div className="page-sub">Service + product purchase, payment & bill</div>
-        </div>
-        <div className="head-actions">
-          <input
-            placeholder="Search by customer…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            title="From date"
-          />
-          <input
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            title="To date"
-          />
-          <button className="btn" onClick={openAdd}>
-            + New Entry
-          </button>
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <EmptyState message="No treatments found. Add a new treatment." />
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body flush">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Service</th>
-                    <th>Items</th>
-                    <th>Total</th>
-                    <th>Payment</th>
-                    <th>Date</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((t) => {
-                    const net = t.price - treatDiscount(t) + treatItemsTotal(t);
-                    const itemCount = treatItems(t).length;
-                    return (
-                      <tr key={t.id}>
-                        <td style={{ fontWeight: 600 }}>{t.clientName}</td>
-                        <td>{t.service}</td>
-                        <td className="muted">
-                          {itemCount > 0 ? `${itemCount} item(s)` : "—"}
-                        </td>
-                        <td className="mono green-text">{fmtMoney(net)}</td>
-                        <td>
-                          <span className="pill">{treatPayMethod(t)}</span>
-                        </td>
-                        <td className="muted">{fmtDate(t.date)}</td>
-                        <td>
-                          <div className="row-actions">
-                            <button
-                              className="icon-btn"
-                              title="Bill / Receipt"
-                              onClick={() => setBillFor(t)}
-                            >
-                              🧾
-                            </button>
-                            <button
-                              className="icon-btn"
-                              title="Delete"
-                              onClick={() => remove(t.id)}
-                            >
-                              🗑️
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+    <div className="checkout-page">
+      <div className="desk-page-heading"><div><h1>Checkout</h1><p>Record a salon visit or product sale.</p></div></div>
+      {receiptId && <p className="checkout-error" role="status">That receipt could not be found in this browser.</p>}
+      <form className="checkout-grid" onSubmit={submit}>
+        <div className="checkout-work">
+          <section className="desk-panel checkout-section" aria-label="Customer">
+            <div className="checkout-section-head">
+              <h2><UserRound size={19} aria-hidden="true" />Customer</h2>
+              <button type="button" className="checkout-secondary" onClick={() => { setNewCustomer(!newCustomer); setCustomerId(""); setError(""); }}>
+                {newCustomer ? "Find existing customer" : "Add customer"}
+              </button>
             </div>
-          </div>
-        </div>
-      )}
+            {newCustomer ? <div className="checkout-customer-fields">
+              <label>Name<input required value={details.name} onChange={(e) => setDetails({ ...details, name: e.target.value })} /></label>
+              <label>Mobile <small>Optional</small><input type="tel" value={details.phone} onChange={(e) => setDetails({ ...details, phone: e.target.value })} /></label>
+              <label>Birthday <small>Optional</small><input type="date" max={todayISO()} value={details.birthday} onChange={(e) => setDetails({ ...details, birthday: e.target.value })} /></label>
+            </div> : <div className="checkout-customer-fields">
+              <label className="checkout-search"><Search size={16} aria-hidden="true" /><input ref={customerInput} aria-label="Find customer" placeholder="Search name or mobile" value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} /></label>
+              <label className="checkout-customer-select">Select customer<select value={customerId} onChange={(e) => setCustomerId(e.target.value)} required>
+                <option value="">Choose a customer</option>
+                {customer && !customerMatches.some(({ id }) => id === customer.id) && <option value={customer.id}>{customer.name}</option>}
+                {customerMatches.map(({ id, name, phone }) => <option key={id} value={id}>{name}{phone ? ` · ${phone}` : ""}</option>)}
+              </select></label>
+              {!customerMatches.length && <p className="checkout-muted">No matches. Use Add customer to create a profile.</p>}
+            </div>}
+          </section>
 
-      {/* New treatment form */}
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title="New Treatment"
-        subtitle="Service, products aur payment ek hi jagah"
-      >
-        <form onSubmit={save}>
-          <p className="form-section-title">Service</p>
-          <div className="form-grid">
-            <Field label="Customer *">
-              <select
-                required
-                value={form.clientId}
-                onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-              >
-                {clients.length === 0 && <option value="">No customers added yet</option>}
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Service *">
-              <select
-                required
-                value={form.serviceId}
-                onChange={(e) => onServiceChange(e.target.value)}
-              >
-                {services.length === 0 && <option value="">Add services first</option>}
-                {services.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} — {fmtMoney(s.price)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Price (₹) *">
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: e.target.value })}
-              />
-            </Field>
-            <Field label="Date">
-              <input
-                type="date"
-                value={form.date}
-                onChange={(e) => setForm({ ...form, date: e.target.value })}
-              />
-            </Field>
-          </div>
-
-          <p className="form-section-title">Items purchased (optional)</p>
-          {itemRows.length === 0 ? (
-            <p className="mini-label" style={{ marginBottom: 10 }}>
-              Customer ne koi product kharida ho toh yahan add karo — stock se auto deduct hoga.
-            </p>
-          ) : (
-            itemRows.map((r, i) => (
-              <div className="item-row" key={i}>
-                <select
-                  value={r.stockId}
-                  onChange={(e) => updateItemRow(i, { stockId: e.target.value })}
-                >
-                  {stock.length === 0 && <option value="">No stock items</option>}
-                  {stock.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.quantity} {s.unit})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={r.qty}
-                  onChange={(e) => updateItemRow(i, { qty: e.target.value })}
-                  placeholder="Qty"
-                  title="Quantity"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={r.unitPrice}
-                  onChange={(e) => updateItemRow(i, { unitPrice: e.target.value })}
-                  placeholder="Price"
-                  title="Unit price"
-                />
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="Remove"
-                  onClick={() => removeItemRow(i)}
-                >
-                  ✕
-                </button>
+          <section className="desk-panel checkout-section" aria-label="Services and products">
+            <div className="checkout-section-head"><h2><Scissors size={19} aria-hidden="true" />Services & products</h2></div>
+            <div className="checkout-catalog-controls">
+              <div className="desk-range" role="group" aria-label="Catalog type">
+                <button type="button" aria-pressed={kind === "service"} onClick={() => { setKind("service"); setCatalogSearch(""); }}>Services</button>
+                <button type="button" aria-pressed={kind === "product"} onClick={() => { setKind("product"); setCatalogSearch(""); }}>Products</button>
               </div>
-            ))
-          )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={addItemRow}>
-            + Add item
-          </button>
-
-          <p className="form-section-title">Payment</p>
-          <div className="form-grid">
-            <Field label="Discount (₹)">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.discount}
-                onChange={(e) => setForm({ ...form, discount: e.target.value })}
-                placeholder="0"
-              />
-            </Field>
-            <Field label="Payment method">
-              <select
-                value={form.paymentMethod}
-                onChange={(e) =>
-                  setForm({ ...form, paymentMethod: e.target.value as PaymentMethod })
-                }
-              >
-                {PAY_METHODS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Notes">
-              <textarea
-                className="full"
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="Optional notes"
-              />
-            </Field>
-          </div>
-
-          <div className="form-summary">
-            <span>Payable now</span>
-            <strong className="mono">
-              {fmtMoney(
-                (parseFloat(form.price) || 0) -
-                  (parseFloat(form.discount) || 0) +
-                  itemsDraftTotal
-              )}
-            </strong>
-          </div>
-
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn">
-              Save Treatment
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Bill / Receipt */}
-      <Modal
-        open={billFor !== null}
-        onClose={() => setBillFor(null)}
-        title="Bill / Receipt"
-        subtitle={billFor ? billFor.clientName : undefined}
-      >
-        {billFor && (
-          <>
-            <div className="receipt-print">
-              <div className="receipt">
-                <div className="receipt-head">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/logo.webp" alt="" className="receipt-logo" />
-                  <div>
-                    <div className="receipt-shop">Shiva&apos;s Saloon</div>
-                    <div className="receipt-meta">Invoice · {fmtDate(billFor.date)}</div>
-                  </div>
-                </div>
-                <div className="receipt-line">
-                  Customer: <strong>{billFor.clientName}</strong>
-                </div>
-
-                <table className="receipt-table">
-                  <thead>
-                    <tr>
-                      <th>Service</th>
-                      <th>Price</th>
-                      <th>Disc.</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {billTreatments.map((t) => (
-                      <tr key={t.id}>
-                        <td>{t.service}</td>
-                        <td className="mono">{fmtMoney(t.price)}</td>
-                        <td className="mono">
-                          {treatDiscount(t) > 0 ? fmtMoney(treatDiscount(t)) : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {billItemsList.length > 0 && (
-                  <table className="receipt-table">
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th>Qty</th>
-                        <th>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {billItemsList.map((i, idx) => (
-                        <tr key={idx}>
-                          <td>{i.name}</td>
-                          <td className="mono">{i.qty}</td>
-                          <td className="mono">{fmtMoney(i.qty * i.unitPrice)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-
-                <div className="receipt-totals">
-                  <div>
-                    <span>Subtotal</span>
-                    <span className="mono">{fmtMoney(billSubtotal)}</span>
-                  </div>
-                  <div>
-                    <span>Discount</span>
-                    <span className="mono">−{fmtMoney(billDiscount)}</span>
-                  </div>
-                  <div className="receipt-grand">
-                    <span>Total</span>
-                    <span className="mono">{fmtMoney(billTotal)}</span>
-                  </div>
-                  <div>
-                    <span>Payment</span>
-                    <span className="mono">{payLabel}</span>
-                  </div>
-                </div>
-                <div className="receipt-foot">Thank you for visiting 💈</div>
-              </div>
+              <label className="checkout-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search catalog" placeholder={kind === "service" ? "Search services" : "Search products"} value={catalogSearch} onChange={(e) => setCatalogSearch(e.target.value)} /></label>
             </div>
-            <div className="form-actions no-print">
-              <button type="button" className="btn btn-ghost" onClick={() => setBillFor(null)}>
-                Close
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={whatsappBill}>
-                WhatsApp
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  document.body.classList.add("printing-receipt");
-                  window.print();
-                  document.body.classList.remove("printing-receipt");
-                }}
-              >
-                Print
-              </button>
+            <div className="checkout-catalog">
+              {shown.map((item) => {
+                const quantityInStock = "quantity" in item ? item.quantity : undefined;
+                const inCart = lines.find((line) => line.kind === kind && line.id === item.id)?.quantity ?? 0;
+                const canAdd = item.unitPrice !== undefined && (quantityInStock === undefined || quantityInStock > inCart);
+                return (
+                  <button className="checkout-item" type="button" key={item.id} disabled={!canAdd}
+                    aria-label={`Add ${item.name}`} onClick={() => changeQuantity(kind, item.id, 1)}>
+                    <span className="checkout-item-icon">{kind === "service" ? <Scissors size={18} /> : <Package size={18} />}</span>
+                    <span><strong>{item.name}</strong><small>{item.unitPrice === undefined ? "Selling price unavailable" : fmtMoney(item.unitPrice)}{quantityInStock !== undefined ? ` · ${quantityInStock} in stock` : ""}</small></span>
+                    <Plus size={16} aria-hidden="true" />
+                  </button>
+                );
+              })}
             </div>
-          </>
-        )}
-      </Modal>
+            {!shown.length && <p className="checkout-muted">No matching items.</p>}
+          </section>
+        </div>
+
+        <aside className="desk-panel checkout-summary" aria-label="Bill summary">
+          <h2><ReceiptText size={19} aria-hidden="true" />Bill summary</h2>
+          {!cart.length && <p className="checkout-muted checkout-cart-empty">Add a service or product to the bill.</p>}
+          <ul className="checkout-cart">
+            {cart.map((item) => (
+              <li key={`${item.kind}-${item.id}`}>
+                <div><strong>{item.name}</strong><small>{item.price === undefined ? "Unavailable" : fmtMoney(item.price)} each</small></div>
+                <div className="checkout-quantity">
+                  <button type="button" aria-label={`Reduce ${item.name} quantity`} onClick={() => changeQuantity(item.kind, item.id, -1)}>{item.quantity === 1 ? <Trash2 size={14} /> : <Minus size={14} />}</button>
+                  <span>{item.quantity}</span>
+                  <button type="button" aria-label={`Increase ${item.name} quantity`} onClick={() => changeQuantity(item.kind, item.id, 1)}><Plus size={14} /></button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <label>Discount (₹)<input inputMode="decimal" placeholder="0.00" value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
+          <div className="checkout-subtotal"><span>Subtotal</span><strong>{fmtMoney(subtotalPaise / 100)}</strong></div>
+          <div className="checkout-total"><span>Total due</span><strong data-testid="checkout-total">{fmtMoney(total)}</strong></div>
+          <fieldset className="checkout-method">
+            <legend>Payment method</legend>
+            {METHODS.map(({ name, icon: Icon }) => (
+              <button type="button" key={name} aria-pressed={method === name} onClick={() => setMethod(name)}><Icon size={17} aria-hidden="true" />{name}</button>
+            ))}
+          </fieldset>
+          <label>Payment reference <small>Optional</small><input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Last 4 digits or reference" /></label>
+          {error && <p className="checkout-error" role="alert">{error}</p>}
+          <button className="desk-primary checkout-save" type="submit" disabled={!cart.length}><CheckCircle2 size={17} aria-hidden="true" />Save checkout</button>
+        </aside>
+      </form>
+
+      <section className="desk-panel checkout-recent" aria-label="Recent receipts">
+        <h2>Recent receipts</h2>
+        <div className="table-wrap"><table>
+          <thead><tr><th>Receipt</th><th>Customer</th><th>Date</th><th>Payment</th><th>Total</th><th>Details</th></tr></thead>
+          <tbody>{recent.map((entry) => (
+            <tr key={entry.id}><td>{entry.receipt?.number ?? "Earlier entry"}</td><td>{entry.clientName}</td><td>{fmtDate(businessDate(entry.date))}</td>
+              <td>{entry.paymentMethod || "Unrecorded"}</td><td>{fmtMoney(treatNet(entry))}</td>
+              <td><button className="checkout-secondary" type="button" onClick={() => browseReceipt(entry.id)}>View <ArrowUpRight size={14} aria-hidden="true" /></button></td></tr>
+          ))}</tbody>
+        </table></div>
+        {!recent.length && <p className="checkout-muted">No receipts yet.</p>}
+      </section>
     </div>
   );
 }

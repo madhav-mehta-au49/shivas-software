@@ -1,17 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   clientsStore,
   treatmentsStore,
-  servicesStore,
   uid,
   todayISO,
   fmtMoney,
   fmtDate,
+  normalizedPhone,
+  treatItems,
   treatNet,
   Client,
-  Treatment,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
 import { Modal, EmptyState, Field } from "@/components/UI";
@@ -57,11 +58,6 @@ const emptyForm = {
   allergies: "",
   favouriteStylist: "",
   birthday: "",
-  addTreatment: false,
-  serviceId: "",
-  price: "",
-  date: "",
-  treatmentNotes: "",
 };
 
 type Form = typeof emptyForm;
@@ -69,12 +65,12 @@ type Form = typeof emptyForm;
 export default function Clients() {
   const clients = useStore(clientsStore);
   const treatments = useStore(treatmentsStore);
-  const services = useStore(servicesStore);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
   const [form, setForm] = useState<Form>(emptyForm);
   const [profileClient, setProfileClient] = useState<Client | null>(null);
+  const [formError, setFormError] = useState("");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"recent" | "name">("recent");
 
@@ -82,18 +78,14 @@ export default function Clients() {
   useEffect(() => setToday(todayISO()), []);
 
   function openAdd() {
-    const first = services[0];
+    setFormError("");
     setEditing(null);
-    setForm({
-      ...emptyForm,
-      date: todayISO(),
-      serviceId: first?.id ?? "",
-      price: first ? String(first.price) : "",
-    });
+    setForm(emptyForm);
     setOpen(true);
   }
 
   function openEdit(c: Client) {
+    setFormError("");
     setEditing(c);
     setForm({
       name: c.name,
@@ -105,11 +97,6 @@ export default function Clients() {
       allergies: c.allergies || "",
       favouriteStylist: c.favouriteStylist || "",
       birthday: c.birthday || "",
-      addTreatment: false,
-      serviceId: "",
-      price: "",
-      date: "",
-      treatmentNotes: "",
     });
     setOpen(true);
   }
@@ -127,11 +114,19 @@ export default function Clients() {
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    setFormError("");
+    if (!form.name.trim()) { setFormError("Enter a customer name."); return; }
+    const phone = normalizedPhone(form.phone);
+    if (form.phone.trim() && phone.length !== 10) { setFormError("Enter a 10-digit Indian mobile number."); return; }
+    if (phone && clients.some((person) => person.id !== editing?.id && normalizedPhone(person.phone) === phone)) {
+      setFormError("This mobile number already belongs to a customer.");
+      return;
+    }
+    if (form.birthday && form.birthday > todayISO()) { setFormError("Birthday cannot be in the future."); return; }
 
     const base = {
       name: form.name.trim(),
-      phone: form.phone,
+      phone,
       email: form.email,
       address: form.address,
       photo: form.photo,
@@ -156,25 +151,6 @@ export default function Clients() {
     };
     clientsStore.write([...clients, newClient]);
 
-    if (form.addTreatment && form.serviceId) {
-      const svc = services.find((s) => s.id === form.serviceId);
-      if (svc) {
-        const treatment: Treatment = {
-          id: uid(),
-          clientId: newClient.id,
-          clientName: newClient.name,
-          service: svc.name,
-          price: parseFloat(form.price) || svc.price,
-          date: form.date || todayISO(),
-          notes: form.treatmentNotes.trim(),
-          discount: 0,
-          paymentMethod: "Cash",
-          items: [],
-        };
-        treatmentsStore.write([...treatments, treatment]);
-      }
-    }
-
     setOpen(false);
   }
 
@@ -185,11 +161,6 @@ export default function Clients() {
 
   function set<K extends keyof Form>(field: K, value: Form[K]) {
     setForm((f) => ({ ...f, [field]: value }));
-  }
-
-  function onServiceChange(serviceId: string) {
-    const svc = services.find((s) => s.id === serviceId);
-    setForm((f) => ({ ...f, serviceId, price: svc ? String(svc.price) : f.price }));
   }
 
   // ---- derived data ----
@@ -211,7 +182,7 @@ export default function Clients() {
       (c) =>
         !q ||
         c.name.toLowerCase().includes(q) ||
-        c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, ""))
+        (normalizedPhone(q) !== "" && normalizedPhone(c.phone).includes(normalizedPhone(q)))
     );
     rows = [...rows].sort((a, b) =>
       sort === "name"
@@ -403,43 +374,7 @@ export default function Clients() {
             </Field>
           </div>
 
-          {!editing && (
-            <>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={form.addTreatment}
-                  onChange={(e) => set("addTreatment", e.target.checked)}
-                />
-                <span className="field-label">Add a treatment on this date</span>
-              </label>
-
-              {form.addTreatment && (
-                <div className="form-grid" style={{ marginTop: 12 }}>
-                  <Field label="Service *">
-                    <select value={form.serviceId} onChange={(e) => onServiceChange(e.target.value)}>
-                      {services.length === 0 && <option value="">Add services first</option>}
-                      {services.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} — {fmtMoney(s.price)}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Price (₹)">
-                    <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="200" />
-                  </Field>
-                  <Field label="Date *">
-                    <input type="date" value={form.date} onChange={(e) => set("date", e.target.value)} />
-                  </Field>
-                  <Field label="Notes">
-                    <input value={form.treatmentNotes} onChange={(e) => set("treatmentNotes", e.target.value)} placeholder="Optional" />
-                  </Field>
-                </div>
-              )}
-            </>
-          )}
-
+          {formError && <p role="alert">{formError}</p>}
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
               Cancel
@@ -536,16 +471,20 @@ export default function Clients() {
                       <thead>
                         <tr>
                           <th>Date</th>
-                          <th>Service</th>
+                          <th>Services & products</th>
+                          <th>Payment</th>
                           <th>Amount</th>
+                          <th>Receipt</th>
                         </tr>
                       </thead>
                       <tbody>
                         {rows.map((t) => (
                           <tr key={t.id}>
                             <td className="mono">{fmtDate(t.date)}</td>
-                            <td style={{ fontWeight: 600 }}>{t.service}</td>
+                            <td style={{ fontWeight: 600 }}>{t.service}{treatItems(t).map((item, index) => <div key={index}>{item.name} × {item.qty}</div>)}</td>
+                            <td>{t.paymentMethod || "Unrecorded"}</td>
                             <td className="mono green-text">{fmtMoney(treatNet(t))}</td>
+                            <td><Link href={`/treatments/#receipt-${t.id}`} className="desk-panel-link">{t.receipt?.number ?? "View entry"}</Link></td>
                           </tr>
                         ))}
                       </tbody>

@@ -78,7 +78,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="desk-toolbar-actions">
             {storage === "ready" && <NotificationBell />}
-            <Link className="desk-primary" href="/treatments/#new-checkout"><Plus size={17} aria-hidden="true" />New Checkout</Link>
+            <a className="desk-primary" href="/treatments/#new-checkout"><Plus size={17} aria-hidden="true" />New Checkout</a>
           </div>
         </header>
         {storage === "loading" && <p role="status">Loading demo workspace…</p>}

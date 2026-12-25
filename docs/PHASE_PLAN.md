@@ -6,7 +6,7 @@ Work in order. At the end of each phase, run the applicable build/type checks an
 |---|---|---|---|
 | 0. Planning | Approve documented scope, UI direction, demo model and tests | Docs agree with the demo scope and links resolve | Documents prepared |
 | 1. Dashboard and navigation | Warm Ivory shell, routes, dashboard layout, versioned fixture storage and real fixture aggregates | T1 navigation and width checks, reload portion of T8, type check and build | Verified locally |
-| 2. Checkout and customer history | Customer lookup/edit, multi-line checkout, receipt, payment, stock deduction and local history | T2–T4. Reopen receipt after reload | Pending |
+| 2. Checkout and customer history | Customer lookup/edit, multi-line checkout, receipt, payment, stock deduction and local history | T2–T4. Reopen receipt after reload | Verified locally |
 | 3. Services, purchases, stock and expenses | Catalog editing, inventory receipts and movements, expense entry and full void | T3–T5 and expense portion of T6 | Pending |
 | 4. Reports and exports | Period summaries, collections, estimated profit, Excel/PDF downloads and receipt PDF | T6–T7, reconcile checkout and purchases | Pending |
 | 5. Deploy and rehearse | Static hosting, confirmed reset, deployed walkthrough | Repeat T1–T8 where applicable on preview, record URL and results | Pending |
@@ -25,3 +25,11 @@ Use one implementation branch per phase where practical. After testing, report t
 ### Phase 1 visual revision
 
 Applied the references’ Plus Jakarta Sans and Lucide icons to the dedicated dashboard shell. Replaced the dashboard layout with a collapsible sidebar, featured collection card, period selector, data-driven bar and payment charts, and activity search. Kept the salon palette, shared storage and scope. Static build with TypeScript passed. Chromium verified the font, seven navigation icons, sidebar toggle, period changes, search, four widths, all routes, New Checkout, reload and storage isolation. Desktop capture reviewed for contrast and layout.
+
+
+## Phase 2 verification
+
+- Passed all four cases in `node --test tests/checkout.test.mjs` on Node 24. Covered a mixed cart, retry idempotency, separate same-day receipts, historical prices, invalid discount/quantity, oversell, storage failure and duplicate customer mobile.
+- Passed static build and TypeScript. Chromium verified New Checkout opens with customer search focused, two services and a product save once, UPI total reaches the dashboard, item stock falls from 3 to 2, receipt opens from history and after reload, and checkout fits a 390 px viewport. Reopened checkout from the receipt with the keyboard.
+- Verified printable receipt output contains SS-00001, the product line and the ₹650 total. Phase 2 uses browser Print / Save as PDF. Report downloads and dedicated PDF export remain Phase 4.
+- Checkout stores price and cost snapshots and aggregate stock deductions inside each receipt. Earlier demo entries remain readable. Catalog retail-price editing, purchase movements and reversals remain Phase 3.

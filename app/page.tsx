@@ -152,7 +152,7 @@ export default function Dashboard() {
               <table><thead><tr><th scope="col">Customer</th><th scope="col">Service</th><th scope="col">Date</th><th scope="col">Payment</th><th scope="col">Amount</th></tr></thead>
                 <tbody>{recent.map((entry) => (
                   <tr key={entry.id}>
-                    <td><span className="desk-customer"><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</span></td>
+                    <td><Link className="desk-customer" href={`/treatments/#receipt-${entry.id}`}><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</Link></td>
                     <td>{entry.service}</td><td>{fmtDate(businessDate(entry.date))}</td>
                     <td><span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span></td>
                     <td>{fmtMoney(treatNet(entry))}</td>
