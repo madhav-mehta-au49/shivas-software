@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowUpRight, Cake, Camera, Check, Pencil, Scissors, Trash2, TriangleAlert, UserRound, UserRoundPlus, X } from "lucide-react";
+import { DeskDataTable } from "@/components/ui/datatable-1";
 import { useEffect, useMemo, useState } from "react";
 import {
   clientsStore,
@@ -15,7 +17,7 @@ import {
   Client,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
-import { Modal, EmptyState, Field } from "@/components/UI";
+import { Modal, Field } from "@/components/UI";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
@@ -71,7 +73,6 @@ export default function Clients() {
   const [form, setForm] = useState<Form>(emptyForm);
   const [profileClient, setProfileClient] = useState<Client | null>(null);
   const [formError, setFormError] = useState("");
-  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"recent" | "name">("recent");
 
   const [today, setToday] = useState("");
@@ -176,21 +177,8 @@ export default function Clients() {
     return list.reduce((max, t) => (t.date > max ? t.date : max), list[0].date);
   };
 
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let rows = clients.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        (normalizedPhone(q) !== "" && normalizedPhone(c.phone).includes(normalizedPhone(q)))
-    );
-    rows = [...rows].sort((a, b) =>
-      sort === "name"
-        ? a.name.localeCompare(b.name)
-        : (a.createdAt < b.createdAt ? 1 : -1)
-    );
-    return rows;
-  }, [clients, search, sort]);
+  const visible = useMemo(() => [...clients].sort((a, b) =>
+    sort === "name" ? a.name.localeCompare(b.name) : b.createdAt.localeCompare(a.createdAt)), [clients, sort]);
 
   const daysSince = (iso: string): number | null => {
     if (!iso || !today) return null;
@@ -202,118 +190,42 @@ export default function Clients() {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <div className="page-title">Customers</div>
-          <div className="page-sub">{clients.length} total customers</div>
-        </div>
-        <div className="head-actions">
-          <input
-            placeholder="Search name / phone…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select value={sort} onChange={(e) => setSort(e.target.value as "recent" | "name")}>
-            <option value="recent">Newest first</option>
-            <option value="name">Name A–Z</option>
+      <div className="desk-page-heading"><div><h1>Customers</h1><p>Profiles, visit history and receipts.</p></div></div>
+      <DeskDataTable
+        title="Customer directory" rows={visible} rowKey={(customer) => customer.id}
+        searchPlaceholder="Search name or mobile"
+        emptyMessage="No matching customers."
+        matches={(customer, query) => customer.name.toLowerCase().includes(query) ||
+          (normalizedPhone(query) !== "" && normalizedPhone(customer.phone).includes(normalizedPhone(query)))}
+        actions={<>
+          <select className="desk-table-action" aria-label="Sort customers" value={sort} onChange={(event) => setSort(event.target.value as "recent" | "name")}>
+            <option value="recent">Newest first</option><option value="name">Name A–Z</option>
           </select>
-          <button className="btn" onClick={openAdd}>
-            + Add Customer
-          </button>
-        </div>
-      </div>
-
-      {visible.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <EmptyState message={clients.length === 0 ? "No customers yet. Add your first customer." : "No customers match your search."} />
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body flush">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Visits</th>
-                    <th>Total Spent</th>
-                    <th>Last Visit</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((c) => {
-                    const lv = lastVisit(c.id);
-                    const ds = daysSince(lv);
-                    return (
-                      <tr key={c.id}>
-                        <td>
-                          <div className="cust-cell">
-                            <span className="avatar">
-                              {c.photo ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={c.photo} alt="" />
-                              ) : (
-                                initials(c.name)
-                              )}
-                            </span>
-                            <div>
-                              <div style={{ fontWeight: 700 }}>{c.name}</div>
-                              {c.allergies && (
-                                <div className="mini-label amber-text">⚠ {c.allergies}</div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td>{c.phone || "—"}</td>
-                        <td>{clientTreatments(c.id).length}</td>
-                        <td className="mono green-text">{fmtMoney(totalSpent(c.id))}</td>
-                        <td className="muted">
-                          {lv ? (
-                            <span className="nowrap">
-                              {fmtDate(lv)}
-                              {ds !== null && ds >= 30 && (
-                                <span className="badge badge-amber" style={{ marginLeft: 6 }}>
-                                  {ds}d
-                                </span>
-                              )}
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td>
-                          <div className="row-actions">
-                            <button className="icon-btn" title="Profile" onClick={() => setProfileClient(c)}>
-                              👤
-                            </button>
-                            <button className="icon-btn" title="Edit" onClick={() => openEdit(c)}>
-                              ✏️
-                            </button>
-                            <button className="icon-btn" title="Delete" onClick={() => remove(c.id)}>
-                              🗑️
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+          <button className="desk-primary" type="button" onClick={openAdd}><UserRoundPlus size={17} aria-hidden="true" />Add customer</button>
+        </>}
+        columns={[
+          { key:"name", heading:"Customer", cell:(customer) => <div className="desk-customer">
+            <span aria-hidden="true">{customer.photo ? <img src={customer.photo} alt="" /> : initials(customer.name)}</span>
+            <div>{customer.name}{customer.email && <div className="desk-table-meta">{customer.email}</div>}</div>
+          </div> },
+          { key:"phone", heading:"Phone", cell:(customer) => customer.phone || "—" },
+          { key:"visits", heading:"Visits", cell:(customer) => clientTreatments(customer.id).length },
+          { key:"spent", heading:"Total spent", align:"right", cell:(customer) => fmtMoney(totalSpent(customer.id)) },
+          { key:"last", heading:"Last visit", cell:(customer) => fmtDate(lastVisit(customer.id)) },
+          { key:"actions", heading:"Actions", align:"right", cell:(customer) => <div className="desk-row-actions">
+            <button type="button" className="desk-table-action" title="Profile" aria-label={`Profile for ${customer.name}`} onClick={() => setProfileClient(customer)}><UserRound size={15} aria-hidden="true" /></button>
+            <button type="button" className="desk-table-action" title="Edit" aria-label={`Edit ${customer.name}`} onClick={() => openEdit(customer)}><Pencil size={15} aria-hidden="true" /></button>
+            <button type="button" className="desk-table-action desk-table-danger" title="Delete" aria-label={`Delete ${customer.name}`} onClick={() => remove(customer.id)}><Trash2 size={15} aria-hidden="true" /></button>
+          </div> },
+        ]}
+      />
 
       {/* Add / edit customer */}
       <Modal
         open={open}
         onClose={() => setOpen(false)}
         title={editing ? "Edit Customer" : "Add Customer"}
-        subtitle="Details, photo aur preferences"
+        subtitle="Contact details and preferences"
       >
         <form onSubmit={save}>
           <div className="photo-field">
@@ -322,12 +234,12 @@ export default function Clients() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={form.photo} alt="" />
               ) : (
-                <span>📷</span>
+                <Camera size={20} aria-hidden="true" />
               )}
             </div>
             <div className="photo-field-actions">
               <label className="btn btn-ghost btn-sm">
-                Upload photo
+                <Camera size={16} aria-hidden="true" /> Upload photo
                 <input type="file" accept="image/*" onChange={onPhoto} hidden />
               </label>
               {form.photo && (
@@ -336,7 +248,7 @@ export default function Clients() {
                   className="btn btn-ghost btn-sm"
                   onClick={() => set("photo", "")}
                 >
-                  Remove
+                  <Trash2 size={16} aria-hidden="true" /> Remove
                 </button>
               )}
             </div>
@@ -377,10 +289,10 @@ export default function Clients() {
           {formError && <p role="alert">{formError}</p>}
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
-              Cancel
+              <X size={16} aria-hidden="true" /> Cancel
             </button>
             <button type="submit" className="btn">
-              {editing ? "Save Changes" : "Add Customer"}
+              <Check size={16} aria-hidden="true" /> {editing ? "Save changes" : "Add customer"}
             </button>
           </div>
         </form>
@@ -420,19 +332,19 @@ export default function Clients() {
                       {profileClient.phone || "No phone"}
                       {profileClient.email ? " · " + profileClient.email : ""}
                     </div>
-                    {birthdayToday && <span className="badge badge-green">🎂 Birthday today</span>}
+                    {birthdayToday && <span className="badge badge-green"><Cake size={13} aria-hidden="true" /> Birthday today</span>}
                   </div>
                 </div>
 
                 <div className="profile-chips">
                   {profileClient.favouriteStylist && (
-                    <span className="pill">✂ {profileClient.favouriteStylist}</span>
+                    <span className="pill"><Scissors size={13} aria-hidden="true" /> {profileClient.favouriteStylist}</span>
                   )}
                   {profileClient.birthday && (
-                    <span className="pill">🎂 {fmtDate(profileClient.birthday)}</span>
+                    <span className="pill"><Cake size={13} aria-hidden="true" /> {fmtDate(profileClient.birthday)}</span>
                   )}
                   {profileClient.allergies && (
-                    <span className="badge badge-amber">⚠ {profileClient.allergies}</span>
+                    <span className="badge badge-amber"><TriangleAlert size={13} aria-hidden="true" /> {profileClient.allergies}</span>
                   )}
                 </div>
 
@@ -462,35 +374,16 @@ export default function Clients() {
                   </div>
                 )}
 
-                <p className="form-section-title">Treatment history</p>
-                {rows.length === 0 ? (
-                  <EmptyState message="No treatments yet." />
-                ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Services & products</th>
-                          <th>Payment</th>
-                          <th>Amount</th>
-                          <th>Receipt</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((t) => (
-                          <tr key={t.id}>
-                            <td className="mono">{fmtDate(t.date)}</td>
-                            <td style={{ fontWeight: 600 }}>{t.service}{treatItems(t).map((item, index) => <div key={index}>{item.name} × {item.qty}</div>)}</td>
-                            <td>{t.paymentMethod || "Unrecorded"}</td>
-                            <td className="mono green-text">{fmtMoney(treatNet(t))}</td>
-                            <td><Link href={`/treatments/#receipt-${t.id}`} className="desk-panel-link">{t.receipt?.number ?? "View entry"}</Link></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <DeskDataTable title="Treatment history" rows={rows} rowKey={(entry) => entry.id}
+                  emptyMessage="No treatments yet."
+                  columns={[
+                    { key:"date", heading:"Date", cell:(entry) => fmtDate(entry.date) },
+                    { key:"items", heading:"Services & products", cell:(entry) => <>{entry.service}{treatItems(entry).map((item, index) => <div key={index}>{item.name} × {item.qty}</div>)}</> },
+                    { key:"method", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span> },
+                    { key:"amount", heading:"Amount", align:"right", cell:(entry) => fmtMoney(treatNet(entry)) },
+                    { key:"receipt", heading:"Receipt", align:"right", cell:(entry) => <Link href={`/treatments/#receipt-${entry.id}`} className="desk-table-action">{entry.receipt?.number ?? "View entry"} <ArrowUpRight size={14} aria-hidden="true" /></Link> },
+                  ]}
+                />
               </>
             );
           })()}

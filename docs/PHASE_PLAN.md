@@ -33,3 +33,9 @@ Applied the references’ Plus Jakarta Sans and Lucide icons to the dedicated da
 - Passed static build and TypeScript. Chromium verified New Checkout opens with customer search focused, two services and a product save once, UPI total reaches the dashboard, item stock falls from 3 to 2, receipt opens from history and after reload, and checkout fits a 390 px viewport. Reopened checkout from the receipt with the keyboard.
 - Verified printable receipt output contains SS-00001, the product line and the ₹650 total. Phase 2 uses browser Print / Save as PDF. Report downloads and dedicated PDF export remain Phase 4.
 - Checkout stores price and cost snapshots and aggregate stock deductions inside each receipt. Earlier demo entries remain readable. Catalog retail-price editing, purchase movements and reversals remain Phase 3.
+
+### Phase 1 and 2 review fixes
+
+The desktop sidebar remains pinned to both viewport edges when the page scrolls. Added staggered dashboard cards, chart reveals, button feedback and reduced-motion behavior. Replaced remaining customer and checkout action emoji with Lucide icons. Dashboard activity, recent receipts, customer directory and treatment history share the reference-inspired table, with search where applicable and six-row pagination. The table lives in components/ui/datatable-1.tsx and uses the existing CSS and TypeScript setup.
+
+Passed TypeScript, static build and the four checkout unit tests. Chromium verified desktop scrolling, sidebar height, navigation icons, dashboard animation styles, reduced motion, table search and pagination, Phase 2 checkout and receipt/history integration, and 390 px checkout bounds. Follow the two-phase review checklist in TESTING.md.

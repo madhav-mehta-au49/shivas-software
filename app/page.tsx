@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight, CalendarDays, CreditCard, IndianRupee, PackageOpen,
-  ReceiptText, Search, Wallet, WalletCards
+  ReceiptText, Wallet, WalletCards
 } from "lucide-react";
 import {
   businessDate, expensesStore, fmtDate, fmtMoney, stockStore,
   todayISO, treatmentsStore, treatNet,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
+import { DeskDataTable } from "@/components/ui/datatable-1";
 
 const METHODS = [
   { name: "Cash", icon: Wallet, tone: "cash" },
@@ -31,7 +32,6 @@ export default function Dashboard() {
   const expenses = useStore(expensesStore);
   const [today, setToday] = useState(() => todayISO());
   const [days, setDays] = useState<number>(1);
-  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const refresh = () => setToday(todayISO());
@@ -55,8 +55,8 @@ export default function Dashboard() {
     .reduce((total, expense) => total + expense.amount, 0);
   const lowStock = stock.filter((item) => item.quantity <= item.minQuantity);
   const recent = [...treatments].reverse()
-    .filter((entry) => inRange(entry.date) && `${entry.clientName} ${entry.service} ${entry.paymentMethod}`.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+    .filter((entry) => inRange(entry.date))
+    .sort((a, b) => (b.receipt?.createdAt ?? b.date).localeCompare(a.receipt?.createdAt ?? a.date));
   const chartDays = Math.max(days, 7);
   const trend = Array.from({ length: chartDays }, (_, i) => {
     const date = dateBefore(today, chartDays - i - 1);
@@ -103,10 +103,10 @@ export default function Dashboard() {
       </div>
 
       <section className="desk-metrics" aria-label="Period summary">
-        {cards.map(({label,value,icon:Icon,featured,note}) => (
-          <article key={label} className={`desk-panel desk-metric${featured ? " desk-featured" : ""}`}>
+        {cards.map(({label,value,icon:Icon,featured,note}, index) => (
+          <article key={label} style={{ animationDelay: `${index * 55}ms` }} className={`desk-panel desk-metric${featured ? " desk-featured" : ""}`}>
             <div className="desk-metric-top"><h2>{label}</h2><span><Icon size={17} strokeWidth={1.85} aria-hidden="true" /></span></div>
-            <strong data-testid={featured ? "today-collections" : undefined}>{value}</strong>
+            <strong key={`${days}-${value}`} className="desk-metric-value" data-testid={featured ? "today-collections" : undefined}>{value}</strong>
             <p>{note}</p>
           </article>
         ))}
@@ -118,10 +118,10 @@ export default function Dashboard() {
             <div><h2>Collections trend</h2><p>Last {chartDays} days</p></div>
             <span className="desk-chart-key"><i /> Recorded payments</span>
           </div>
-          <div className="desk-bars" role="img" aria-label={trend.map((point) => `${fmtDate(point.date)}: ${fmtMoney(point.value)}`).join(", ")}>
+          <div className="desk-bars" key={chartDays} role="img" aria-label={trend.map((point) => `${fmtDate(point.date)}: ${fmtMoney(point.value)}`).join(", ")}>
             {trend.map((point, i) => (
               <div className="desk-bar-column" key={point.date} title={`${fmtDate(point.date)} · ${fmtMoney(point.value)}`}>
-                <div className="desk-bar-track"><div className={point.date === today ? "desk-bar is-today" : "desk-bar"} style={{height:`${(point.value / maximum) * 100}%`}} /></div>
+                <div className="desk-bar-track"><div className={point.date === today ? "desk-bar is-today" : "desk-bar"} style={{height:`${(point.value / maximum) * 100}%`, animationDelay:`${Math.min(i * 28, 250)}ms`}} /></div>
                 <span>{chartDays === 7 || i % 5 === 0 ? point.label : "\u00a0"}</span>
               </div>
             ))}
@@ -130,7 +130,7 @@ export default function Dashboard() {
         <section className="desk-panel desk-collections">
           <h2>Payment breakdown</h2>
           <p>Recorded collections</p>
-          <div className="desk-donut" style={{background:collections > 0 ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
+          <div className="desk-donut" key={days} style={{background:collections > 0 ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
             <div><span>Total</span><strong>{fmtMoney(collections)}</strong></div>
           </div>
           <dl className="desk-payments">
@@ -142,27 +142,19 @@ export default function Dashboard() {
       </div>
 
       <div className="desk-activity">
-        <section className="desk-panel">
-          <div className="desk-panel-heading">
-            <h2>Recent activity</h2>
-            <label className="desk-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search checkout activity" placeholder="Search activity" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-          </div>
-          {recent.length === 0 ? <p className="desk-empty">No matching checkout entries.</p> : (
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent checkout entries">
-              <table><thead><tr><th scope="col">Customer</th><th scope="col">Service</th><th scope="col">Date</th><th scope="col">Payment</th><th scope="col">Amount</th></tr></thead>
-                <tbody>{recent.map((entry) => (
-                  <tr key={entry.id}>
-                    <td><Link className="desk-customer" href={`/treatments/#receipt-${entry.id}`}><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</Link></td>
-                    <td>{entry.service}</td><td>{fmtDate(businessDate(entry.date))}</td>
-                    <td><span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span></td>
-                    <td>{fmtMoney(treatNet(entry))}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
-          )}
-          <Link className="desk-panel-link" href="/treatments/">View checkout activity <ArrowUpRight size={15} aria-hidden="true" /></Link>
-        </section>
+        <DeskDataTable
+          title="Recent activity" rows={recent} rowKey={(entry) => entry.id}
+          searchPlaceholder="Search checkout activity" emptyMessage="No matching checkout entries."
+          matches={(entry, query) => `${entry.clientName} ${entry.service} ${entry.paymentMethod} ${entry.receipt?.number ?? ""}`.toLowerCase().includes(query)}
+          actions={<Link className="desk-table-action" href="/treatments/">Checkout <ArrowUpRight size={15} aria-hidden="true" /></Link>}
+          columns={[
+            { key:"customer", heading:"Customer", cell:(entry) => <Link className="desk-customer" href={`/treatments/#receipt-${entry.id}`}><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</Link> },
+            { key:"service", heading:"Service", cell:(entry) => entry.service },
+            { key:"date", heading:"Date", cell:(entry) => fmtDate(businessDate(entry.date)) },
+            { key:"method", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span> },
+            { key:"total", heading:"Amount", align:"right", cell:(entry) => fmtMoney(treatNet(entry)) },
+          ]}
+        />
         <section className="desk-panel">
           <div className="desk-panel-heading"><h2>Stock alerts</h2><PackageOpen size={19} aria-hidden="true" /></div>
           {lowStock.length === 0 ? <p>All stock levels are healthy.</p> : (

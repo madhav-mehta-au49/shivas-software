@@ -1,5 +1,7 @@
 "use client";
 
+import { Printer, X } from "lucide-react";
+
 export function Modal({
   open,
   title,
@@ -23,7 +25,7 @@ export function Modal({
             {subtitle && <p className="modal-subtitle">{subtitle}</p>}
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
-            ✕
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <div className="modal-body">{children}</div>
@@ -80,7 +82,7 @@ export function Field({
 export function PrintButton() {
   return (
     <button className="btn btn-ghost" onClick={() => window.print()}>
-      🖨️ Print
+      <Printer size={16} aria-hidden="true" /> Print
     </button>
   );
 }

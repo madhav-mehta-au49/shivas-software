@@ -1,13 +1,14 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, CheckCircle2, CreditCard, Minus, Package, Plus, Printer, ReceiptText, Scissors, Search, Smartphone, Trash2, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, CreditCard, Minus, Package, Plus, Printer, ReceiptText, Scissors, Search, Smartphone, Trash2, UserRound, UserRoundPlus, Wallet } from "lucide-react";
 import {
   businessDate, clientsStore, fmtDate, fmtMoney, normalizedPhone, retailPrice,
   saveCheckout, servicesStore, stockStore, todayISO, treatItems, treatNet,
   treatmentsStore, uid, type CheckoutLineRequest, type PaymentMethod, type Treatment,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
+import { DeskDataTable } from "@/components/ui/datatable-1";
 import "./checkout.css";
 
 const METHODS = [
@@ -58,7 +59,7 @@ export default function Checkout() {
   const discountPaise = /^\d+(\.\d{1,2})?$/.test(discount) ? Math.round(Number(discount) * 100) : 0;
   const total = Math.max(0, subtotalPaise - discountPaise) / 100;
   const recent = [...entries].reverse().sort((a, b) =>
-    (b.receipt?.createdAt ?? b.date).localeCompare(a.receipt?.createdAt ?? a.date)).slice(0, 8);
+    (b.receipt?.createdAt ?? b.date).localeCompare(a.receipt?.createdAt ?? a.date));
 
   const clearDraft = useCallback(() => {
     setCustomerId("");
@@ -150,7 +151,7 @@ export default function Checkout() {
     return (
       <section className="checkout-receipt-view">
         <div className="checkout-receipt-actions">
-          <button className="checkout-secondary" onClick={returnToCheckout}>Back to checkout</button>
+          <button className="checkout-secondary" onClick={returnToCheckout}><ArrowLeft size={16} aria-hidden="true" />Back to checkout</button>
           <button className="desk-primary" onClick={() => {
             document.body.classList.add("printing-receipt");
             try { window.print(); } finally { document.body.classList.remove("printing-receipt"); }
@@ -187,7 +188,7 @@ export default function Checkout() {
             <div className="checkout-section-head">
               <h2><UserRound size={19} aria-hidden="true" />Customer</h2>
               <button type="button" className="checkout-secondary" onClick={() => { setNewCustomer(!newCustomer); setCustomerId(""); setError(""); }}>
-                {newCustomer ? "Find existing customer" : "Add customer"}
+                {newCustomer ? <><Search size={15} aria-hidden="true" />Find existing customer</> : <><UserRoundPlus size={15} aria-hidden="true" />Add customer</>}
               </button>
             </div>
             {newCustomer ? <div className="checkout-customer-fields">
@@ -263,18 +264,21 @@ export default function Checkout() {
         </aside>
       </form>
 
-      <section className="desk-panel checkout-recent" aria-label="Recent receipts">
-        <h2>Recent receipts</h2>
-        <div className="table-wrap"><table>
-          <thead><tr><th>Receipt</th><th>Customer</th><th>Date</th><th>Payment</th><th>Total</th><th>Details</th></tr></thead>
-          <tbody>{recent.map((entry) => (
-            <tr key={entry.id}><td>{entry.receipt?.number ?? "Earlier entry"}</td><td>{entry.clientName}</td><td>{fmtDate(businessDate(entry.date))}</td>
-              <td>{entry.paymentMethod || "Unrecorded"}</td><td>{fmtMoney(treatNet(entry))}</td>
-              <td><button className="checkout-secondary" type="button" onClick={() => browseReceipt(entry.id)}>View <ArrowUpRight size={14} aria-hidden="true" /></button></td></tr>
-          ))}</tbody>
-        </table></div>
-        {!recent.length && <p className="checkout-muted">No receipts yet.</p>}
-      </section>
+      <div className="checkout-recent">
+        <DeskDataTable
+          title="Recent receipts" rows={recent} rowKey={(entry) => entry.id}
+          searchPlaceholder="Search receipts"
+          matches={(entry, query) => `${entry.receipt?.number ?? ""} ${entry.clientName} ${entry.paymentMethod}`.toLowerCase().includes(query)}
+          columns={[
+            { key:"number", heading:"Receipt", cell:(entry) => entry.receipt?.number ?? "Earlier entry" },
+            { key:"customer", heading:"Customer", cell:(entry) => <span className="desk-customer"><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</span> },
+            { key:"date", heading:"Date", cell:(entry) => fmtDate(businessDate(entry.date)) },
+            { key:"payment", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span> },
+            { key:"total", heading:"Total", align:"right", cell:(entry) => fmtMoney(treatNet(entry)) },
+            { key:"action", heading:"Actions", align:"right", cell:(entry) => <button className="desk-table-action" type="button" onClick={() => browseReceipt(entry.id)}>View <ArrowUpRight size={14} aria-hidden="true" /></button> },
+          ]}
+        />
+      </div>
     </div>
   );
 }
