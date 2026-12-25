@@ -1,6 +1,6 @@
 # Design system
 
-Use the Flutter Warm Ivory palette, the existing salon logo and DM Sans. Take layout cues from Dashboard Shell and card hierarchy from Fernly. Apply the patterns to the existing Next.js pages and CSS.
+Use the Flutter Warm Ivory palette and existing salon logo. The desktop dashboard uses locally bundled Plus Jakarta Sans from the Fernly reference, and the Lucide outline icons used in both references. Use Dashboard Shell’s navigation and controls with Fernly’s featured-card hierarchy. The dashboard has its own responsive shell, KPI cards, payment chart and activity table in app/desk.css.
 
 | Token | Value |
 |---|---|

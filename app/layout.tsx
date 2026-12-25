@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import Layout from "@/components/Layout";
+import "@fontsource/plus-jakarta-sans/latin-400.css";
+import "@fontsource/plus-jakarta-sans/latin-500.css";
+import "@fontsource/plus-jakarta-sans/latin-600.css";
+import "@fontsource/plus-jakarta-sans/latin-700.css";
+import "@fontsource/plus-jakarta-sans/latin-800.css";
 import "./globals.css";
+import "./desk.css";
 
 export const metadata: Metadata = {
   title: "Shiva's Saloon Management",

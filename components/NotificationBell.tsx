@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Bell } from "lucide-react";
 import {
   stockStore,
   treatmentsStore,
@@ -54,7 +55,7 @@ export default function NotificationBell() {
         aria-expanded={open}
         title="Notifications"
       >
-        <span className="notif-bell" aria-hidden>🔔</span>
+        <Bell size={18} strokeWidth={1.8} aria-hidden="true" />
         {count > 0 && <span className="notif-badge">{count}</span>}
       </button>
 

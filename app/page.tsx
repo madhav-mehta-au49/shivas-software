@@ -2,20 +2,36 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { LineChart } from "@/components/Charts";
+import {
+  ArrowUpRight, CalendarDays, CreditCard, IndianRupee, PackageOpen,
+  ReceiptText, Search, Wallet, WalletCards
+} from "lucide-react";
 import {
   businessDate, expensesStore, fmtDate, fmtMoney, stockStore,
   todayISO, treatmentsStore, treatNet,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
 
-const METHODS = ["Cash", "UPI", "Card"] as const;
+const METHODS = [
+  { name: "Cash", icon: Wallet, tone: "cash" },
+  { name: "UPI", icon: WalletCards, tone: "upi" },
+  { name: "Card", icon: CreditCard, tone: "card" },
+] as const;
+const RANGES = [{ label: "Today", days: 1 }, { label: "7 days", days: 7 }, { label: "30 days", days: 30 }] as const;
+
+function dateBefore(today: string, days: number) {
+  const date = new Date(`${today}T12:00:00+05:30`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return todayISO(date);
+}
 
 export default function Dashboard() {
   const treatments = useStore(treatmentsStore);
   const stock = useStore(stockStore);
   const expenses = useStore(expensesStore);
   const [today, setToday] = useState(() => todayISO());
+  const [days, setDays] = useState<number>(1);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const refresh = () => setToday(todayISO());
@@ -27,76 +43,100 @@ export default function Dashboard() {
     };
   }, []);
 
-  const todayEntries = treatments.filter((entry) => businessDate(entry.date) === today);
-  const paidToday = todayEntries.filter((entry) => entry.paymentMethod);
-  const collections = paidToday.reduce((total, entry) => total + treatNet(entry), 0);
-  const operatingExpenses = expenses
-    .filter((expense) => businessDate(expense.date) === today)
+  const start = dateBefore(today, days - 1);
+  const inRange = (value: string) => {
+    const date = businessDate(value);
+    return date >= start && date <= today;
+  };
+  const paid = treatments.filter((entry) => entry.paymentMethod);
+  const selection = paid.filter((entry) => inRange(entry.date));
+  const collections = selection.reduce((total, entry) => total + treatNet(entry), 0);
+  const operatingExpenses = expenses.filter((expense) => inRange(expense.date))
     .reduce((total, expense) => total + expense.amount, 0);
   const lowStock = stock.filter((item) => item.quantity <= item.minQuantity);
-  const recent = [...treatments].reverse().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-  const trend = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(`${today}T12:00:00+05:30`);
-    date.setUTCDate(date.getUTCDate() - (6 - index));
-    const key = todayISO(date);
-    return {
-      label: date.toLocaleDateString("en-IN", { weekday: "short", timeZone: "Asia/Kolkata" }),
-      value: treatments.filter((entry) => entry.paymentMethod && businessDate(entry.date) === key)
-        .reduce((total, entry) => total + treatNet(entry), 0),
-    };
+  const recent = [...treatments].reverse()
+    .filter((entry) => inRange(entry.date) && `${entry.clientName} ${entry.service} ${entry.paymentMethod}`.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  const chartDays = Math.max(days, 7);
+  const trend = Array.from({ length: chartDays }, (_, i) => {
+    const date = dateBefore(today, chartDays - i - 1);
+    const label = new Date(`${date}T12:00:00+05:30`).toLocaleDateString("en-IN", {
+      ...(chartDays === 7 ? {weekday:"short"} : {day:"numeric"}), timeZone:"Asia/Kolkata"
+    });
+    return { date, label, value: paid.filter((entry) => businessDate(entry.date) === date)
+      .reduce((total, entry) => total + treatNet(entry), 0) };
   });
+  const maximum = Math.max(...trend.map(({value}) => value), 1);
+  const methods = METHODS.map(({name, icon, tone}) => ({
+    name, icon, tone, amount: selection.filter((entry) => entry.paymentMethod === name)
+      .reduce((total, entry) => total + treatNet(entry), 0),
+  }));
+  let runningPercent = 0;
+  const segments = methods.map(({tone,amount}) => {
+    const startPercent = runningPercent;
+    runningPercent += collections > 0 ? (amount / collections) * 100 : 0;
+    return `var(--desk-${tone}) ${startPercent}% ${runningPercent}%`;
+  });
+
+  const cards = [
+    { label: "Collections", value: fmtMoney(collections), icon: IndianRupee, featured: true, note: "Recorded payments" },
+    { label: "Paid entries", value: selection.length, icon: ReceiptText, note: "Completed at the desk" },
+    { label: "Operating expenses", value: fmtMoney(operatingExpenses), icon: Wallet, note: "Recorded expenses" },
+    { label: "Low-stock items", value: lowStock.length, icon: PackageOpen, note: "Current stock levels" },
+  ];
 
   return (
     <div className="desk-dashboard">
       <div className="desk-page-heading">
         <div>
-          <h1>Front desk overview</h1>
-          <p>Collections, customer activity and stock at a glance.</p>
+          <h1>Dashboard</h1>
+          <p>Front desk collections, activity and inventory.</p>
         </div>
-        <time dateTime={today}>{fmtDate(today)}</time>
+        <div className="desk-range-group">
+          <time dateTime={today}><CalendarDays size={15} aria-hidden="true" />{fmtDate(today)}</time>
+          <div className="desk-range" role="group" aria-label="Dashboard period">
+            {RANGES.map((range) => (
+              <button key={range.days} type="button" aria-pressed={days === range.days} onClick={() => setDays(range.days)}>{range.label}</button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      <section className="desk-metrics" aria-label="Today's overview">
-        <article className="desk-panel desk-featured">
-          <h2>Today’s collections</h2>
-          <strong data-testid="today-collections">{fmtMoney(collections)}</strong>
-          <p>Recorded Cash, UPI and Card</p>
-        </article>
-        <article className="desk-panel">
-          <h2>Paid entries</h2><strong>{paidToday.length}</strong><p>Recorded today</p>
-        </article>
-        <article className="desk-panel">
-          <h2>Operating expenses</h2><strong>{fmtMoney(operatingExpenses)}</strong><p>Recorded today</p>
-        </article>
-        <article className="desk-panel">
-          <h2>Low-stock items</h2><strong>{lowStock.length}</strong>
-          <Link href="/stock/">Review stock →</Link>
-        </article>
+      <section className="desk-metrics" aria-label="Period summary">
+        {cards.map(({label,value,icon:Icon,featured,note}) => (
+          <article key={label} className={`desk-panel desk-metric${featured ? " desk-featured" : ""}`}>
+            <div className="desk-metric-top"><h2>{label}</h2><span><Icon size={17} strokeWidth={1.85} aria-hidden="true" /></span></div>
+            <strong data-testid={featured ? "today-collections" : undefined}>{value}</strong>
+            <p>{note}</p>
+          </article>
+        ))}
       </section>
 
       <div className="desk-insights">
-        <section className="desk-panel">
-          <h2>Collections trend</h2>
-          <p>Last 7 days</p>
-          <div role="img" aria-label={trend.map((point) => `${point.label}: ${fmtMoney(point.value)}`).join(", ")}>
-            <LineChart data={trend} color="#694622" />
+        <section className="desk-panel desk-trend">
+          <div className="desk-panel-heading">
+            <div><h2>Collections trend</h2><p>Last {chartDays} days</p></div>
+            <span className="desk-chart-key"><i /> Recorded payments</span>
+          </div>
+          <div className="desk-bars" role="img" aria-label={trend.map((point) => `${fmtDate(point.date)}: ${fmtMoney(point.value)}`).join(", ")}>
+            {trend.map((point, i) => (
+              <div className="desk-bar-column" key={point.date} title={`${fmtDate(point.date)} · ${fmtMoney(point.value)}`}>
+                <div className="desk-bar-track"><div className={point.date === today ? "desk-bar is-today" : "desk-bar"} style={{height:`${(point.value / maximum) * 100}%`}} /></div>
+                <span>{chartDays === 7 || i % 5 === 0 ? point.label : "\u00a0"}</span>
+              </div>
+            ))}
           </div>
         </section>
-        <section className="desk-panel">
+        <section className="desk-panel desk-collections">
           <h2>Payment breakdown</h2>
-          <p>Today’s recorded collections</p>
+          <p>Recorded collections</p>
+          <div className="desk-donut" style={{background:collections > 0 ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
+            <div><span>Total</span><strong>{fmtMoney(collections)}</strong></div>
+          </div>
           <dl className="desk-payments">
-            {METHODS.map((method) => {
-              const amount = paidToday.filter((entry) => entry.paymentMethod === method)
-                .reduce((total, entry) => total + treatNet(entry), 0);
-              return (
-                <div key={method}>
-                  <dt>{method}</dt>
-                  <dd>{fmtMoney(amount)}</dd>
-                  <meter aria-label={method} min={0} max={Math.max(1, collections)} value={amount} />
-                </div>
-              );
-            })}
+            {methods.map(({name,icon:Icon,tone,amount}) => (
+              <div key={name}><dt><Icon className={`desk-tone-${tone}`} size={17} aria-hidden="true" />{name}</dt><dd>{fmtMoney(amount)}</dd></div>
+            ))}
           </dl>
         </section>
       </div>
@@ -104,34 +144,33 @@ export default function Dashboard() {
       <div className="desk-activity">
         <section className="desk-panel">
           <div className="desk-panel-heading">
-            <h2>Recent activity</h2><Link href="/treatments/">View checkout →</Link>
+            <h2>Recent activity</h2>
+            <label className="desk-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search checkout activity" placeholder="Search activity" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
           </div>
-          {recent.length === 0 ? <p>No checkout entries yet.</p> : (
+          {recent.length === 0 ? <p className="desk-empty">No matching checkout entries.</p> : (
             <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent checkout entries">
-              <table>
-                <thead><tr><th scope="col">Customer</th><th scope="col">Service</th><th scope="col">Date</th><th scope="col">Payment</th><th scope="col">Amount</th></tr></thead>
-                <tbody>
-                  {recent.map((entry) => (
-                    <tr key={entry.id}>
-                      <td>{entry.clientName}</td><td>{entry.service}</td>
-                      <td>{fmtDate(businessDate(entry.date))}</td><td>{entry.paymentMethod || "Unrecorded"}</td>
-                      <td>{fmtMoney(treatNet(entry))}</td>
-                    </tr>
-                  ))}
-                </tbody>
+              <table><thead><tr><th scope="col">Customer</th><th scope="col">Service</th><th scope="col">Date</th><th scope="col">Payment</th><th scope="col">Amount</th></tr></thead>
+                <tbody>{recent.map((entry) => (
+                  <tr key={entry.id}>
+                    <td><span className="desk-customer"><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</span></td>
+                    <td>{entry.service}</td><td>{fmtDate(businessDate(entry.date))}</td>
+                    <td><span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span></td>
+                    <td>{fmtMoney(treatNet(entry))}</td>
+                  </tr>
+                ))}</tbody>
               </table>
             </div>
           )}
+          <Link className="desk-panel-link" href="/treatments/">View checkout activity <ArrowUpRight size={15} aria-hidden="true" /></Link>
         </section>
         <section className="desk-panel">
-          <div className="desk-panel-heading"><h2>Stock alerts</h2><Link href="/stock/">Stock →</Link></div>
+          <div className="desk-panel-heading"><h2>Stock alerts</h2><PackageOpen size={19} aria-hidden="true" /></div>
           {lowStock.length === 0 ? <p>All stock levels are healthy.</p> : (
-            <ul className="desk-stock">
-              {lowStock.map((item) => (
-                <li key={item.id}><span>{item.name}</span><span>{item.quantity} {item.unit} left</span></li>
-              ))}
-            </ul>
+            <ul className="desk-stock">{lowStock.map((item) => (
+              <li key={item.id}><span>{item.name}</span><span>{item.quantity} {item.unit} left</span></li>
+            ))}</ul>
           )}
+          <Link className="desk-panel-link" href="/stock/">Review inventory <ArrowUpRight size={15} aria-hidden="true" /></Link>
         </section>
       </div>
     </div>

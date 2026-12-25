@@ -21,3 +21,7 @@ Use one implementation branch per phase where practical. After testing, report t
 - Passed Chromium checks for 1440, 1280, 768 and 390 px viewports, navigation links, New Checkout opening the existing entry form, direct stock URL, and dashboard refresh after reload. Initial fixture collections ₹600, Cash ₹100 and Card ₹500. Browser reported no JavaScript exceptions in the tested flow.
 - Passed storage and date checks for India midnight, fixture totals, low-stock count, preserved edits, untouched legacy keys, and rejection of unsupported snapshot versions.
 - Full keyboard completion of the checkout form, numbered receipts, multi-service checkout and duplicate-submit tests are Phase 2 checks. Static hosting and deployed-link verification are Phase 5 checks.
+
+### Phase 1 visual revision
+
+Applied the references’ Plus Jakarta Sans and Lucide icons to the dedicated dashboard shell. Replaced the dashboard layout with a collapsible sidebar, featured collection card, period selector, data-driven bar and payment charts, and activity search. Kept the salon palette, shared storage and scope. Static build with TypeScript passed. Chromium verified the font, seven navigation icons, sidebar toggle, period changes, search, four widths, all routes, New Checkout, reload and storage isolation. Desktop capture reviewed for contrast and layout.
