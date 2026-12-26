@@ -255,3 +255,11 @@
 .desk-action-popover button { display: flex; gap: 8px; align-items: center; width: 100%; min-height: 36px; padding: 6px 8px; border: 0; background: transparent; border-radius: 6px; font-size: 13px; text-align: left; cursor: pointer; }
 .desk-action-popover button:hover, .desk-action-popover button:focus-visible { background: #f3e8dc; }
 .desk-action-popover button.desk-table-danger { color: #9c3b38; }
+
+.desk-table-print { display: none; }
+@media print {
+  .desk-table-screen, .desk-table-controls, .desk-table-footer { display: none !important; }
+  .desk-table-print { display: table-row-group; }
+  .desk-table-scroll { overflow: visible; }
+  .desk-datatable table { min-width: 0; }
+}

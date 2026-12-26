@@ -1,5 +1,7 @@
 "use client";
 
+import { DeskDataTable } from "@/components/ui/datatable-1";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   treatmentsStore,
@@ -338,53 +340,20 @@ export default function Reports() {
         </div>
       )}
 
-      {data.inT.length === 0 && data.inE.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <div className="empty-state">
-              <p>No data for this period yet.</p>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-head">
-            <div className="card-title">Treatment Log</div>
-          </div>
-          <div className="card-body flush">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Service</th>
-                    <th>Amount</th>
-                    <th>Payment</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...data.inT]
-                    .sort((a, b) => (a.date < b.date ? 1 : -1))
-                    .map((t) => (
-                      <tr key={t.id}>
-                        <td style={{ fontWeight: 600 }}>{t.clientName}</td>
-                        <td>{t.service}</td>
-                        <td className="mono green-text">
-                          {fmtMoney(treatNet(t))}
-                        </td>
-                        <td>
-                          <span className="pill">{t.paymentMethod || "Cash"}</span>
-                        </td>
-                        <td className="muted">{fmtDate(t.date)}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeskDataTable title="Treatment log" rows={[...data.inT].sort((a,b) => b.date.localeCompare(a.date))}
+        rowKey={(entry) => entry.id} printAll
+        searchPlaceholder="Search treatment log"
+        matches={(entry, query) => `${entry.clientName} ${entry.service} ${entry.paymentMethod}`.toLowerCase().includes(query)}
+        emptyMessage="No treatments for this period."
+        columns={[
+          { key:"customer", heading:"Customer", cell:(entry) => <strong>{entry.clientName}</strong> },
+          { key:"service", heading:"Service", cell:(entry) => entry.service },
+          { key:"amount", heading:"Amount", align:"right", cell:(entry) => fmtMoney(treatNet(entry)) },
+          { key:"payment", heading:"Payment", cell:(entry) => <span className="desk-payment-tag">{entry.paymentMethod || "Unrecorded"}</span> },
+          { key:"date", heading:"Date", cell:(entry) => fmtDate(entry.date) },
+        ]}
+      />
+
     </div>
   );
 }

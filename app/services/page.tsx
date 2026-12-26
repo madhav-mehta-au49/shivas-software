@@ -1,5 +1,8 @@
 "use client";
 
+import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
+import { Pencil, Trash2 } from "lucide-react";
+
 import { useState } from "react";
 import {
   servicesStore,
@@ -9,7 +12,7 @@ import {
   Service,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
-import { Modal, EmptyState, Field } from "@/components/UI";
+import { Modal, Field } from "@/components/UI";
 
 const CATEGORIES = ["Hair", "Grooming", "Skin", "Color", "Wellness", "Other"];
 
@@ -129,55 +132,19 @@ export default function Services() {
         </div>
       </div>
 
-      {services.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <EmptyState message="No services yet. Add your first service." />
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body flush">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Service</th>
-                    <th>Category</th>
-                    <th>Price</th>
-                    <th>Auto-deduct stock</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((s) => (
-                    <tr key={s.id}>
-                      <td style={{ fontWeight: 600 }}>{s.name}</td>
-                      <td className="muted">{s.category}</td>
-                      <td className="mono green-text">{fmtMoney(s.price)}</td>
-                      <td className="muted">
-                        {s.linkedStockId
-                          ? `${stockName(s.linkedStockId)} × ${s.deductQty}`
-                          : "—"}
-                      </td>
-                      <td>
-                        <div className="row-actions">
-                          <button className="icon-btn" title="Edit" onClick={() => openEdit(s)}>
-                            ✏️
-                          </button>
-                          <button className="icon-btn" title="Delete" onClick={() => remove(s.id)}>
-                            🗑️
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeskDataTable title="Service catalog" rows={visible} rowKey={(service) => service.id}
+        selectionLabel={(service) => service.name} emptyMessage="No services match these filters."
+        columns={[
+          { key:"name", heading:"Service", cell:(service) => <strong>{service.name}</strong> },
+          { key:"category", heading:"Category", cell:(service) => <span className="desk-payment-tag">{service.category}</span> },
+          { key:"price", heading:"Price", align:"right", cell:(service) => fmtMoney(service.price) },
+          { key:"stock", heading:"Auto-deduct stock", cell:(service) => service.linkedStockId ? `${stockName(service.linkedStockId)} × ${service.deductQty}` : "—" },
+          { key:"actions", heading:"Actions", align:"right", cell:(service) => <DeskRowActions label={service.name} actions={[
+            {label:"Edit",icon:Pencil,onSelect:()=>openEdit(service)},
+            {label:"Delete",icon:Trash2,danger:true,onSelect:()=>remove(service.id)},
+          ]} /> },
+        ]}
+      />
 
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit Service" : "Add Service"}>
         <form onSubmit={save}>

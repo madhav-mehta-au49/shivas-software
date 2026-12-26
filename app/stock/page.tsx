@@ -1,5 +1,8 @@
 "use client";
 
+import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
+import { Minus, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
+
 import { useState } from "react";
 import {
   stockStore,
@@ -11,7 +14,7 @@ import {
   StockItem,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
-import { Modal, EmptyState, Field } from "@/components/UI";
+import { Modal, Field } from "@/components/UI";
 
 const emptyForm = {
   name: "",
@@ -259,142 +262,41 @@ export default function Stock() {
         </div>
       </div>
 
-      {stock.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <EmptyState message="No stock items yet. Add your first item." />
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body flush">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Category</th>
-                    <th>Qty</th>
-                    <th>Alert At</th>
-                    <th>Supplier</th>
-                    <th>Expiry</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleStock.map((s) => {
-                    const low = s.quantity <= s.minQuantity;
-                    return (
-                      <tr key={s.id}>
-                        <td style={{ fontWeight: 600 }}>{s.name}</td>
-                        <td className="muted">{s.category}</td>
-                        <td className="mono">
-                          {s.quantity} {s.unit}
-                        </td>
-                        <td className="muted">
-                          {s.minQuantity} {s.unit}
-                        </td>
-                        <td className="muted">{s.supplier || "—"}</td>
-                        <td>{expiryBadge(s)}</td>
-                        <td>
-                          {low ? (
-                            <span className="badge badge-red">Low</span>
-                          ) : (
-                            <span className="badge badge-green">OK</span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="row-actions">
-                            <button
-                              className="icon-btn"
-                              title="Restock"
-                              onClick={() => openRestock(s)}
-                            >
-                              📥
-                            </button>
-                            <button
-                              className="icon-btn"
-                              title="Remove 1"
-                              onClick={() => setQty(s.id, -1)}
-                            >
-                              −
-                            </button>
-                            <button
-                              className="icon-btn"
-                              title="Add 1"
-                              onClick={() => setQty(s.id, 1)}
-                            >
-                              +
-                            </button>
-                            <button
-                              className="icon-btn"
-                              title="Edit"
-                              onClick={() => openEdit(s)}
-                            >
-                              ✏️
-                            </button>
-                            <button
-                              className="icon-btn"
-                              title="Delete"
-                              onClick={() => remove(s.id)}
-                            >
-                              🗑️
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Purchase / restock history */}
-      <div className="card">
-        <div className="card-head">
-          <div className="card-title">Purchase History</div>
-          <span className="mini-label">{restockHistory.length} entries</span>
-        </div>
-        <div className="card-body flush">
-          {restockHistory.length === 0 ? (
-            <div className="empty-state">
-              <p>No purchases recorded yet. Use 📥 Restock on an item.</p>
-            </div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Item</th>
-                    <th>Supplier</th>
-                    <th>Qty</th>
-                    <th>Unit Cost</th>
-                    <th>Total</th>
-                    <th>Note</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {restockHistory.map((r) => (
-                    <tr key={r.id}>
-                      <td className="muted">{fmtDate(r.date)}</td>
-                      <td style={{ fontWeight: 600 }}>{r.itemName}</td>
-                      <td className="muted">{r.supplier || "—"}</td>
-                      <td className="mono">{r.quantity}</td>
-                      <td className="mono">{fmtMoney(r.unitCost)}</td>
-                      <td className="mono">{fmtMoney(r.quantity * r.unitCost)}</td>
-                      <td className="muted">{r.note || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+      <DeskDataTable title="Inventory" rows={visibleStock} rowKey={(item) => item.id}
+        selectionLabel={(item) => item.name}
+        emptyMessage="No stock items match these filters."
+        columns={[
+          { key:"item", heading:"Item", cell:(item) => <strong>{item.name}</strong> },
+          { key:"category", heading:"Category", cell:(item) => item.category },
+          { key:"quantity", heading:"Qty", cell:(item) => `${item.quantity} ${item.unit}` },
+          { key:"threshold", heading:"Alert at", cell:(item) => `${item.minQuantity} ${item.unit}` },
+          { key:"supplier", heading:"Supplier", cell:(item) => item.supplier || "—" },
+          { key:"expiry", heading:"Expiry", cell:expiryBadge },
+          { key:"status", heading:"Status", cell:(item) => item.quantity <= item.minQuantity ? <span className="badge badge-amber">Low stock</span> : <span className="desk-payment-tag desk-paid">In stock</span> },
+          { key:"actions", heading:"Actions", align:"right", cell:(item) => <DeskRowActions label={item.name} actions={[
+            {label:"Restock",icon:PackagePlus,onSelect:()=>openRestock(item)},
+            {label:"Remove 1",icon:Minus,onSelect:()=>setQty(item.id,-1)},
+            {label:"Add 1",icon:Plus,onSelect:()=>setQty(item.id,1)},
+            {label:"Edit",icon:Pencil,onSelect:()=>openEdit(item)},
+            {label:"Delete",icon:Trash2,danger:true,onSelect:()=>remove(item.id)},
+          ]} /> },
+        ]}
+      />
+      <div className="checkout-recent">
+        <DeskDataTable title="Purchase history" rows={restockHistory} rowKey={(entry) => entry.id}
+          searchPlaceholder="Search purchases"
+          matches={(entry, query) => `${entry.itemName} ${entry.supplier} ${entry.note}`.toLowerCase().includes(query)}
+          emptyMessage="No purchases recorded yet."
+          columns={[
+            { key:"date", heading:"Date", cell:(entry) => fmtDate(entry.date) },
+            { key:"item", heading:"Item", cell:(entry) => <strong>{entry.itemName}</strong> },
+            { key:"supplier", heading:"Supplier", cell:(entry) => entry.supplier || "—" },
+            { key:"qty", heading:"Qty", align:"right", cell:(entry) => entry.quantity },
+            { key:"cost", heading:"Unit cost", align:"right", cell:(entry) => fmtMoney(entry.unitCost) },
+            { key:"total", heading:"Total", align:"right", cell:(entry) => fmtMoney(entry.quantity * entry.unitCost) },
+            { key:"note", heading:"Note", cell:(entry) => entry.note || "—" },
+          ]}
+        />
       </div>
 
       {/* Add / edit stock item */}

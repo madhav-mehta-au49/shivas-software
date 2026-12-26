@@ -1,5 +1,8 @@
 "use client";
 
+import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
+import { Pencil, Trash2 } from "lucide-react";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   expensesStore,
@@ -10,7 +13,7 @@ import {
   Expense,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
-import { Modal, EmptyState, Field } from "@/components/UI";
+import { Modal, Field } from "@/components/UI";
 
 const CATEGORIES = [
   "Light Bill",
@@ -183,61 +186,21 @@ export default function Expenses() {
         </div>
       )}
 
-      {monthExpenses.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <EmptyState message="No expenses for this month." />
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body flush">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Category</th>
-                    <th>Description</th>
-                    <th>Amount</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {monthExpenses.map((e) => (
-                    <tr key={e.id}>
-                      <td className="muted">{fmtDate(e.date)}</td>
-                      <td>
-                        <span className="pill">{e.category}</span>
-                      </td>
-                      <td>{e.description || "—"}</td>
-                      <td className="mono red-text">{fmtMoney(e.amount)}</td>
-                      <td>
-                        <div className="row-actions">
-                          <button
-                            className="icon-btn"
-                            title="Edit"
-                            onClick={() => openEdit(e)}
-                          >
-                            ✏️
-                          </button>
-                          <button
-                            className="icon-btn"
-                            title="Delete"
-                            onClick={() => remove(e.id)}
-                          >
-                            🗑️
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeskDataTable title="Expense records" rows={monthExpenses} rowKey={(expense) => expense.id}
+        searchPlaceholder="Search expenses"
+        matches={(expense, query) => `${expense.category} ${expense.description}`.toLowerCase().includes(query)}
+        emptyMessage="No expenses for this month."
+        columns={[
+          { key:"date", heading:"Date", cell:(expense) => fmtDate(expense.date) },
+          { key:"category", heading:"Category", cell:(expense) => <span className="desk-payment-tag">{expense.category}</span> },
+          { key:"description", heading:"Description", cell:(expense) => expense.description || "—" },
+          { key:"amount", heading:"Amount", align:"right", cell:(expense) => fmtMoney(expense.amount) },
+          { key:"actions", heading:"Actions", align:"right", cell:(expense) => <DeskRowActions label={expense.description || expense.category} actions={[
+            {label:"Edit",icon:Pencil,onSelect:()=>openEdit(expense)},
+            {label:"Delete",icon:Trash2,danger:true,onSelect:()=>remove(expense.id)},
+          ]} /> },
+        ]}
+      />
 
       <Modal
         open={open}

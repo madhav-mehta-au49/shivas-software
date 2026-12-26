@@ -20,13 +20,14 @@ type Props<Row> = {
   searchPlaceholder?: string;
   actions?: ReactNode;
   selectionLabel?: (row: Row) => string;
+  printAll?: boolean;
 };
 
 const PAGE_SIZE = 6;
 
 export function DeskDataTable<Row>({
   title, rows, columns, rowKey, matches, searchPlaceholder = "Search records",
-  emptyMessage = "No records found.", actions, selectionLabel,
+  emptyMessage = "No records found.", actions, selectionLabel, printAll = false,
 }: Props<Row>) {
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(1);
@@ -72,7 +73,7 @@ export function DeskDataTable<Row>({
           </th>}{columns.map(({ key, heading, align }) => (
             <th key={key} scope="col" className={align === "right" ? "desk-table-right" : undefined}>{heading}</th>
           ))}</tr></thead>
-          <tbody>
+          <tbody className={printAll && filtered.length ? "desk-table-screen" : undefined}>
             {current.length ? current.map((row) => (
               <tr key={rowKey(row)} data-selected={selectionLabel && selected.has(rowKey(row)) ? "true" : undefined}>
                 {selectionLabel && <td className="desk-table-check"><input type="checkbox" aria-label={`Select ${selectionLabel(row)}`}
@@ -82,6 +83,11 @@ export function DeskDataTable<Row>({
               ))}</tr>
             )) : <tr><td colSpan={columns.length + (selectionLabel ? 1 : 0)} className="desk-table-empty">{emptyMessage}</td></tr>}
           </tbody>
+          {printAll && filtered.length > 0 && <tbody className="desk-table-print">{filtered.map((row) => (
+            <tr key={rowKey(row)}>{columns.map(({key, cell, align}) => (
+              <td key={key} className={align === "right" ? "desk-table-right" : undefined}>{cell(row)}</td>
+            ))}</tr>
+          ))}</tbody>}
         </table>
       </div>
       <footer className="desk-table-footer">
