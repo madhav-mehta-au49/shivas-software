@@ -38,6 +38,10 @@ const CATEGORIES = [
   "Other",
 ];
 
+function stockValuePaise(item: StockItem) {
+  return Math.round(item.quantity * item.purchasePrice * 100);
+}
+
 export default function Stock() {
   const stock = useStore(stockStore);
   const restocks = useStore(restocksStore);
@@ -172,7 +176,7 @@ export default function Stock() {
   ].sort((a, b) => b.date.localeCompare(a.date) || b.timestamp.localeCompare(a.timestamp));
 
   const lowStock = stock.filter((s) => s.quantity <= s.minQuantity);
-  const stockValue = stock.reduce((s, i) => s + i.quantity * i.purchasePrice, 0);
+  const stockValue = stock.reduce((total, item) => total + stockValuePaise(item), 0) / 100;
   const expiring = stock.filter((s) => {
     const d = daysToExpiry(s.expiryDate);
     return d !== null && d <= 30;
@@ -256,9 +260,10 @@ export default function Stock() {
         columns={[
           { key:"item", heading:"Item", cell:(item) => <strong>{item.name}</strong> },
           { key:"category", heading:"Category", cell:(item) => item.category },
-          { key:"quantity", heading:"Qty", cell:(item) => `${item.quantity} ${item.unit}` },
+          { key:"quantity", heading:"On hand", cell:(item) => `${item.quantity} ${item.unit}` },
           { key:"threshold", heading:"Alert at", cell:(item) => `${item.minQuantity} ${item.unit}` },
-          { key:"cost", heading:"Avg. cost", align:"right", cell:(item) => fmtMoney(item.purchasePrice) },
+          { key:"cost", heading:"Avg. unit cost", align:"right", cell:(item) => fmtMoney(item.purchasePrice) },
+          { key:"value", heading:"Stock value", align:"right", cell:(item) => <strong>{fmtMoney(stockValuePaise(item) / 100)}</strong> },
           { key:"retail", heading:"Retail price", align:"right", cell:(item) => retailPrice(item) ? fmtMoney(retailPrice(item)!) : "—" },
           { key:"supplier", heading:"Supplier", cell:(item) => item.supplier || "—" },
           { key:"expiry", heading:"Expiry", cell:expiryBadge },
