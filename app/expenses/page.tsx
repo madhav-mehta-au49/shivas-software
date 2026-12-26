@@ -1,7 +1,8 @@
 "use client";
 
 import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { FileSpreadsheet, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -124,6 +125,9 @@ export default function Expenses() {
               </option>
             ))}
           </select>
+          <Link className="btn btn-ghost" href="/reports/?view=expenses">
+            <FileSpreadsheet size={16} aria-hidden="true" /> Expense reports
+          </Link>
           <button className="btn" onClick={openAdd}>
             <Plus size={16} aria-hidden="true" /> Add Expense
           </button>

@@ -32,3 +32,10 @@ Static build and device checks are pending implementation.
 4. Record a stock adjustment of −1 with a reason. Verify the nine-unit balance and the reason in Stock movements. Try an adjustment below zero and confirm it is blocked.
 5. Edit a service price, then open an older receipt containing that service and check its original amount. Start a new checkout to check the new price.
 6. Record a backdated operating expense, then select that date under Specific day on Dashboard. Check the expense and switch back to Today. Confirm the expense did not create a purchase or stock movement.
+
+## Phase 4 review checklist
+
+1. Open Reports. Try Today, This week, This month, This year and a custom range. Compare net collections and expense categories against the underlying entries.
+2. Open Expenses → Expense reports. Select a range with more than six rows, then download Excel and PDF. Confirm all rows export, along with the category and period totals.
+3. Export Collections, Stock purchases and Overview. Verify voids appear on their reversal date and purchase totals are separate from operating expenses. Repeat an export for an empty range.
+4. Open a numbered receipt and use Download PDF. Confirm receipt number, line items and total. Check that a voided receipt shows its void date and reason.

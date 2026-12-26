@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, CreditCard, Minus, Package, Plus, Printer, ReceiptText, Scissors, Search, Smartphone, Trash2, UserRound, UserRoundPlus, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, CreditCard, FileDown, Minus, Package, Plus, Printer, ReceiptText, Scissors, Search, Smartphone, Trash2, UserRound, UserRoundPlus, Wallet } from "lucide-react";
 import {
   businessDate, clientsStore, fmtDate, fmtMoney, normalizedPhone, retailPrice,
   saveCheckout, servicesStore, stockStore, todayISO, treatItems, treatNet,
@@ -10,6 +10,7 @@ import {
 import { useStore } from "@/lib/useStore";
 import { DeskDataTable } from "@/components/ui/datatable-1";
 import { Field, Modal } from "@/components/UI";
+import { downloadReceipt } from "@/lib/report-export";
 import "./checkout.css";
 
 const METHODS = [
@@ -35,6 +36,8 @@ export default function Checkout() {
   const [error, setError] = useState("");
   const [receiptId, setReceiptId] = useState("");
   const [voidDraft, setVoidDraft] = useState<{ id: string; reason: string; error: string } | null>(null);
+  const [pdfStatus, setPdfStatus] = useState("");
+  const [downloading, setDownloading] = useState(false);
   const requestId = useRef("");
   const submitted = useRef(false);
   const customerInput = useRef<HTMLInputElement>(null);
@@ -159,7 +162,18 @@ export default function Checkout() {
           <button className="desk-primary" onClick={() => {
             document.body.classList.add("printing-receipt");
             try { window.print(); } finally { document.body.classList.remove("printing-receipt"); }
-          }}><Printer size={17} aria-hidden="true" />Print / Save as PDF</button>
+          }}><Printer size={17} aria-hidden="true" />Print</button>
+          <button className="checkout-secondary" disabled={downloading} onClick={async () => {
+            setDownloading(true);
+            setPdfStatus("");
+            try {
+              await downloadReceipt(receipt);
+            } catch {
+              setPdfStatus("The download failed. Try again or use Print.");
+            } finally {
+              setDownloading(false);
+            }
+          }}><FileDown size={17} aria-hidden="true" />Download PDF</button>
         </div>
         <Modal open={voidDraft?.id === receipt.id && !receipt.voided} onClose={() => setVoidDraft(null)} title="Void receipt">
           <form onSubmit={(event) => {
@@ -185,6 +199,7 @@ export default function Checkout() {
             </div>
           </form>
         </Modal>
+        {pdfStatus && <p role="status" className="checkout-muted checkout-receipt-actions">{pdfStatus}</p>}
         <article className="checkout-receipt receipt-print">
           <header className="receipt-brand-header">
             <div className="receipt-brand-identity"><img src="/logo.webp" alt="" /><div><strong>Shiva’s Salon</strong><span>Bhavnagar, Gujarat</span></div></div>
