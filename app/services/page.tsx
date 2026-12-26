@@ -133,7 +133,7 @@ export default function Services() {
       </div>
 
       <DeskDataTable title="Service catalog" rows={visible} rowKey={(service) => service.id}
-        selectionLabel={(service) => service.name} emptyMessage="No services match these filters."
+        emptyMessage="No services match these filters."
         columns={[
           { key:"name", heading:"Service", cell:(service) => <strong>{service.name}</strong> },
           { key:"category", heading:"Category", cell:(service) => <span className="desk-payment-tag">{service.category}</span> },

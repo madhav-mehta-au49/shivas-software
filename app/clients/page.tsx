@@ -192,7 +192,7 @@ export default function Clients() {
     <div>
       <div className="desk-page-heading"><div><h1>Customers</h1><p>Profiles, visit history and receipts.</p></div></div>
       <DeskDataTable
-        title="Customer directory" rows={visible} rowKey={(customer) => customer.id} selectionLabel={(customer) => customer.name}
+        title="Customer directory" rows={visible} rowKey={(customer) => customer.id}
         searchPlaceholder="Search name or mobile"
         emptyMessage="No matching customers."
         matches={(customer, query) => customer.name.toLowerCase().includes(query) ||

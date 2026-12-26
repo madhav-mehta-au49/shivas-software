@@ -19,7 +19,6 @@ type Props<Row> = {
   emptyMessage?: string;
   searchPlaceholder?: string;
   actions?: ReactNode;
-  selectionLabel?: (row: Row) => string;
   printAll?: boolean;
 };
 
@@ -27,30 +26,16 @@ const PAGE_SIZE = 6;
 
 export function DeskDataTable<Row>({
   title, rows, columns, rowKey, matches, searchPlaceholder = "Search records",
-  emptyMessage = "No records found.", actions, selectionLabel, printAll = false,
+  emptyMessage = "No records found.", actions, printAll = false,
 }: Props<Row>) {
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(1);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const term = query.trim().toLowerCase();
   const filtered = term && matches ? rows.filter((row) => matches(row, term)) : rows;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const page = Math.min(pages, requestedPage);
   const first = (page - 1) * PAGE_SIZE;
   const current = filtered.slice(first, first + PAGE_SIZE);
-  const currentKeys = current.map(rowKey);
-  const selectedCount = filtered.filter((row) => selected.has(rowKey(row))).length;
-  const allChecked = currentKeys.length > 0 && currentKeys.every((key) => selected.has(key));
-  const someChecked = currentKeys.some((key) => selected.has(key));
-
-  function select(keys: string[], checked: boolean) {
-    setSelected((previous) => {
-      const next = new Set(previous);
-      keys.forEach((key) => checked ? next.add(key) : next.delete(key));
-      return next;
-    });
-  }
-
   return (
     <section className="desk-datatable" aria-label={title}>
       <header className="desk-table-toolbar">
@@ -66,22 +51,16 @@ export function DeskDataTable<Row>({
       </header>
       <div className="desk-table-scroll" tabIndex={0} role="region" aria-label={`${title} table`}>
         <table>
-          <thead><tr>{selectionLabel && <th scope="col" className="desk-table-check">
-            <input type="checkbox" aria-label="Select all rows on this page" checked={allChecked} disabled={!current.length}
-              ref={(input) => { if (input) input.indeterminate = someChecked && !allChecked; }}
-              onChange={(event) => select(currentKeys, event.target.checked)} />
-          </th>}{columns.map(({ key, heading, align }) => (
+          <thead><tr>{columns.map(({ key, heading, align }) => (
             <th key={key} scope="col" className={align === "right" ? "desk-table-right" : undefined}>{heading}</th>
           ))}</tr></thead>
           <tbody className={printAll && filtered.length ? "desk-table-screen" : undefined}>
             {current.length ? current.map((row) => (
-              <tr key={rowKey(row)} data-selected={selectionLabel && selected.has(rowKey(row)) ? "true" : undefined}>
-                {selectionLabel && <td className="desk-table-check"><input type="checkbox" aria-label={`Select ${selectionLabel(row)}`}
-                  checked={selected.has(rowKey(row))} onChange={(event) => select([rowKey(row)], event.target.checked)} /></td>}
+              <tr key={rowKey(row)}>
                 {columns.map(({ key, cell, align }) => (
                 <td key={key} className={align === "right" ? "desk-table-right" : undefined}>{cell(row)}</td>
               ))}</tr>
-            )) : <tr><td colSpan={columns.length + (selectionLabel ? 1 : 0)} className="desk-table-empty">{emptyMessage}</td></tr>}
+            )) : <tr><td colSpan={columns.length} className="desk-table-empty">{emptyMessage}</td></tr>}
           </tbody>
           {printAll && filtered.length > 0 && <tbody className="desk-table-print">{filtered.map((row) => (
             <tr key={rowKey(row)}>{columns.map(({key, cell, align}) => (
@@ -91,7 +70,7 @@ export function DeskDataTable<Row>({
         </table>
       </div>
       <footer className="desk-table-footer">
-        <span role="status">{selectionLabel && selectedCount > 0 && `${selectedCount} selected · `}{filtered.length ? `${first + 1}–${Math.min(first + PAGE_SIZE, filtered.length)} of ${filtered.length}` : "0 records"}</span>
+        <span role="status">{filtered.length ? `${first + 1}–${Math.min(first + PAGE_SIZE, filtered.length)} of ${filtered.length}` : "0 records"}</span>
         <div className="desk-table-pagination" aria-label={`${title} pagination`}>
           <button type="button" aria-label="Previous page" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft size={17} aria-hidden="true" /></button>
           <span>{page} / {pages}</span>

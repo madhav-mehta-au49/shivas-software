@@ -263,7 +263,6 @@ export default function Stock() {
       </div>
 
       <DeskDataTable title="Inventory" rows={visibleStock} rowKey={(item) => item.id}
-        selectionLabel={(item) => item.name}
         emptyMessage="No stock items match these filters."
         columns={[
           { key:"item", heading:"Item", cell:(item) => <strong>{item.name}</strong> },
