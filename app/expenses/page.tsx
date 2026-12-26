@@ -2,10 +2,11 @@
 
 import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
 import Link from "next/link";
-import { FileSpreadsheet, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, FileSpreadsheet, Pencil, Plus, ReceiptText, Trash2, Wallet } from "lucide-react";
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  businessDate,
   expensesStore,
   saveExpense,
   todayISO,
@@ -14,7 +15,12 @@ import {
   Expense,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
+import { ExpenseChart } from "@/components/ExpenseChart";
+import { buildReport } from "@/lib/reports";
 import { Modal, Field } from "@/components/UI";
+
+import "../reports/reports.css";
+import "./expenses.css";
 
 const CATEGORIES = [
   "Light Bill",
@@ -37,6 +43,7 @@ export default function Expenses() {
   const expenses = useStore(expensesStore);
 
   const [open, setOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Expense | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -61,7 +68,7 @@ export default function Expenses() {
       category: e.category,
       amount: String(e.amount),
       description: e.description,
-      date: e.date.slice(0, 10),
+      date: businessDate(e.date),
     });
     setOpen(true);
   }
@@ -80,107 +87,87 @@ export default function Expenses() {
 
   function remove(id: string) {
     if (!confirm("Delete this expense?")) return;
-    expensesStore.write(expenses.filter((e) => e.id !== id));
+    setDeleteError("");
+    try {
+      expensesStore.write(expensesStore.read().filter((expense) => expense.id !== id));
+    } catch {
+      setDeleteError("Unable to delete the expense. Try again.");
+    }
   }
 
-  const monthExpenses = useMemo(
-    () =>
-      expenses
-        .filter(
-          (e) =>
-            e.date.slice(0, 7) === month &&
-            (catFilter === "All" || e.category === catFilter)
-        )
-        .sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [expenses, month, catFilter]
-  );
-
-  const monthTotal = monthExpenses.reduce((s, e) => s + e.amount, 0);
-  const byCat = useMemo(() => {
-    const map: Record<string, number> = {};
-    monthExpenses.forEach((e) => {
-      map[e.category] = (map[e.category] || 0) + e.amount;
-    });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]);
-  }, [monthExpenses]);
+  const today = todayISO();
+  const report = useMemo(() => {
+    if (!month) return null;
+    const lastDay = new Date(month + "-01T00:00:00Z");
+    lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+    return buildReport({ start: month + "-01", end: month === today.slice(0, 7) ? today : lastDay.toISOString().slice(0, 10) }, [], expenses, []);
+  }, [expenses, month, today]);
+  const monthExpenses = report?.operating ?? [];
+  const visible = catFilter === "All" ? monthExpenses : monthExpenses.filter((expense) => expense.category === catFilter);
+  const topCategory = report?.categories[0];
 
   return (
-    <div>
-      <div className="page-head">
+    <div className="reports-page expenses-page">
+      <header className="desk-page-heading">
         <div>
-          <div className="page-title">Expenses</div>
-          <div className="page-sub">Track operating costs such as rent, utilities, and salaries. Enter inventory purchases under Stock.</div>
+          <h1>Expenses</h1>
+          <p>Record rent, salaries, utilities, and other operating costs.</p>
         </div>
-        <div className="head-actions">
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-          <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
-            <option value="All">All categories</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <Link className="btn btn-ghost" href="/reports/?view=expenses">
+        <div className="reports-actions">
+          <Link className="btn btn-ghost" href={`/reports/?view=expenses${month ? `&month=${month}` : ""}`}>
             <FileSpreadsheet size={16} aria-hidden="true" /> Expense reports
           </Link>
-          <button className="btn" onClick={openAdd}>
-            <Plus size={16} aria-hidden="true" /> Add Expense
+          <button type="button" className="btn" onClick={openAdd}>
+            <Plus size={16} aria-hidden="true" /> Add expense
           </button>
         </div>
+      </header>
+
+      <div className="desk-panel reports-controls expense-filters">
+        <label>
+          <CalendarDays size={16} aria-hidden="true" /> Month
+          <input type="month" required value={month} max={today.slice(0, 7)}
+            onChange={(event) => {
+              if (event.target.validity.valid) setMonth(event.target.value);
+            }} />
+        </label>
+        <label>
+          Table category
+          <select value={catFilter} onChange={(event) => setCatFilter(event.target.value)}>
+            <option value="All">All categories</option>
+            {categories.map((category) => <option key={category}>{category}</option>)}
+          </select>
+        </label>
+        <Link href="/stock/" className="expense-stock-link">Record supplier purchases in Stock &amp; Purchases</Link>
       </div>
 
-      <div className="stat-grid">
-        <div className="stat-card red">
-          <div className="stat-label">Month Total</div>
-          <div className="stat-value">{fmtMoney(monthTotal)}</div>
-          <div className="stat-sub">{monthExpenses.length} expenses</div>
-        </div>
+      <div className="expense-metrics">
+        <article className="desk-panel desk-metric desk-featured">
+          <div className="desk-metric-top"><h2>Monthly operating expenses</h2><span><Wallet size={17} aria-hidden="true" /></span></div>
+          <strong>{fmtMoney((report?.expenseTotal ?? 0) / 100)}</strong>
+          <p>All categories for the selected month</p>
+        </article>
+        <article className="desk-panel desk-metric">
+          <div className="desk-metric-top"><h2>Expense records</h2><span><ReceiptText size={17} aria-hidden="true" /></span></div>
+          <strong>{monthExpenses.length}</strong>
+          <p>{report?.categories.length ?? 0} categories with recorded expenses</p>
+        </article>
+        <article className="desk-panel desk-metric">
+          <div className="desk-metric-top"><h2>Highest-spend category</h2></div>
+          <strong>{topCategory ? fmtMoney(topCategory.amount / 100) : "—"}</strong>
+          <p>{topCategory?.name ?? "No expenses this month"}</p>
+        </article>
       </div>
 
-      {byCat.length > 0 && (
-        <div className="card">
-          <div className="card-head">
-            <div className="card-title">By Category — {month}</div>
-          </div>
-          <div className="card-body">
-            {byCat.map(([cat, total]) => {
-              const pct = monthTotal ? Math.round((total / monthTotal) * 100) : 0;
-              return (
-                <div key={cat} style={{ marginBottom: 14 }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      marginBottom: 6,
-                      fontSize: 13,
-                    }}
-                  >
-                    <span style={{ fontWeight: 600 }}>{cat}</span>
-                    <span className="mono">
-                      {fmtMoney(total)} · {pct}%
-                    </span>
-                  </div>
-                  <div className="bar-track">
-                    <div className="bar-fill" style={{ width: pct + "%" }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <ExpenseChart categories={report?.categories ?? []} total={report?.expenseTotal ?? 0} />
 
-      <DeskDataTable title="Expense records" rows={monthExpenses} rowKey={(expense) => expense.id}
+      {deleteError && <p className="alert alert-red" role="alert">{deleteError}</p>}
+      <DeskDataTable title="Expense records" rows={visible} rowKey={(expense) => expense.id}
         searchPlaceholder="Search expenses"
         matches={(expense, query) => `${expense.category} ${expense.description}`.toLowerCase().includes(query)}
-        emptyMessage="No expenses for this month."
+        emptyMessage="No expenses match the current filters."
         columns={[
-          { key:"date", heading:"Date", cell:(expense) => fmtDate(expense.date) },
+          { key:"date", heading:"Date", cell:(expense) => fmtDate(businessDate(expense.date)) },
           { key:"category", heading:"Category", cell:(expense) => <span className="desk-payment-tag">{expense.category}</span> },
           { key:"description", heading:"Description", cell:(expense) => expense.description || "—" },
           { key:"amount", heading:"Amount", align:"right", cell:(expense) => fmtMoney(expense.amount) },

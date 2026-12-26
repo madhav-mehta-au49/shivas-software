@@ -1,0 +1,19 @@
+.expense-filters label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--desk-muted);
+  font-size: .8rem;
+}
+.expense-filters input, .expense-filters select { min-width: 0; max-width: 100%; }
+.expense-stock-link { margin-inline-start: auto; color: var(--desk-accent); font-size: .8rem; text-decoration: underline; }
+.expense-metrics { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; }
+.expense-metrics .desk-metric { min-width: 0; }
+@media (max-width: 700px) {
+  .expense-stock-link { margin-inline-start: 0; }
+}
+@media (max-width: 620px) {
+  .expense-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .expense-metrics .desk-featured { grid-column: 1 / -1; }
+}

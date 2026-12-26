@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, FileSpreadsheet, FileText, IndianRupee, Package, TrendingUp, Wallet } from "lucide-react";
 import Link from "next/link";
+import { ExpenseChart } from "@/components/ExpenseChart";
 import { LineChart } from "@/components/Charts";
 import { DeskDataTable } from "@/components/ui/datatable-1";
 import { buildReport, reportRange, type DateRange, type ReportPeriod, type ReportTab } from "@/lib/reports";
@@ -35,8 +36,17 @@ export default function Reports() {
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    const view = new URLSearchParams(window.location.search).get("view");
-    if (view === "expenses") setTab(view);
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("view") === "expenses") {
+      setTab("expenses");
+      const month = query.get("month") ?? "";
+      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month <= todayISO().slice(0, 7)) {
+        const lastDay = new Date(month + "-01T00:00:00Z");
+        lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+        setCustom({ start: month + "-01", end: month === todayISO().slice(0, 7) ? todayISO() : lastDay.toISOString().slice(0, 10) });
+        setPeriod("custom");
+      }
+    }
     const refresh = () => setToday(todayISO());
     refresh();
     const timer = window.setInterval(refresh, 60_000);
@@ -180,20 +190,6 @@ export default function Reports() {
           ]} />}
       </>}
     </div>
-  );
-}
-
-function ExpenseChart({ categories, total }: { categories: { name: string; amount: number }[]; total: number }) {
-  return (
-    <section className="desk-panel reports-chart">
-      <div className="desk-panel-heading"><div><h2>Expenses by category</h2><p>Operating expenses</p></div><strong>{money(total)}</strong></div>
-      {categories.length ? <ul className="reports-expense-bars">
-        {categories.map(({ name, amount }) => <li key={name}>
-          <div><span>{name}</span><strong>{money(amount)}</strong></div>
-          <span className="reports-bar-track" aria-hidden="true"><i style={{ width: `${(amount / Math.max(1, categories[0].amount)) * 100}%` }} /></span>
-        </li>)}
-      </ul> : <p className="reports-empty">No operating expenses for this period.</p>}
-    </section>
   );
 }
 
