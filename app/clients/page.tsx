@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowUpRight, Cake, Camera, Check, Pencil, Scissors, Trash2, TriangleAlert, UserRound, UserRoundPlus, X } from "lucide-react";
-import { DeskDataTable } from "@/components/ui/datatable-1";
+import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
 import { useEffect, useMemo, useState } from "react";
 import {
   clientsStore,
@@ -192,7 +192,7 @@ export default function Clients() {
     <div>
       <div className="desk-page-heading"><div><h1>Customers</h1><p>Profiles, visit history and receipts.</p></div></div>
       <DeskDataTable
-        title="Customer directory" rows={visible} rowKey={(customer) => customer.id}
+        title="Customer directory" rows={visible} rowKey={(customer) => customer.id} selectionLabel={(customer) => customer.name}
         searchPlaceholder="Search name or mobile"
         emptyMessage="No matching customers."
         matches={(customer, query) => customer.name.toLowerCase().includes(query) ||
@@ -212,11 +212,13 @@ export default function Clients() {
           { key:"visits", heading:"Visits", cell:(customer) => clientTreatments(customer.id).length },
           { key:"spent", heading:"Total spent", align:"right", cell:(customer) => fmtMoney(totalSpent(customer.id)) },
           { key:"last", heading:"Last visit", cell:(customer) => fmtDate(lastVisit(customer.id)) },
-          { key:"actions", heading:"Actions", align:"right", cell:(customer) => <div className="desk-row-actions">
-            <button type="button" className="desk-table-action" title="Profile" aria-label={`Profile for ${customer.name}`} onClick={() => setProfileClient(customer)}><UserRound size={15} aria-hidden="true" /></button>
-            <button type="button" className="desk-table-action" title="Edit" aria-label={`Edit ${customer.name}`} onClick={() => openEdit(customer)}><Pencil size={15} aria-hidden="true" /></button>
-            <button type="button" className="desk-table-action desk-table-danger" title="Delete" aria-label={`Delete ${customer.name}`} onClick={() => remove(customer.id)}><Trash2 size={15} aria-hidden="true" /></button>
-          </div> },
+          { key:"actions", heading:"Actions", align:"right", cell:(customer) => (
+            <DeskRowActions label={customer.name} actions={[
+              {label:"View details", icon:UserRound, onSelect:() => setProfileClient(customer)},
+              {label:"Edit", icon:Pencil, onSelect:() => openEdit(customer)},
+              {label:"Delete", icon:Trash2, danger:true, onSelect:() => remove(customer.id)},
+            ]} />
+          ) },
         ]}
       />
 

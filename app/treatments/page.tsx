@@ -157,23 +157,41 @@ export default function Checkout() {
             try { window.print(); } finally { document.body.classList.remove("printing-receipt"); }
           }}><Printer size={17} aria-hidden="true" />Print / Save as PDF</button>
         </div>
-        <div className="desk-panel checkout-receipt receipt-print">
-          <CheckCircle2 size={24} aria-hidden="true" />
-          <h1 tabIndex={-1} ref={receiptHeading}>{receipt.receipt ? `Receipt ${receipt.receipt.number}` : "Recorded visit"}</h1>
-          <p>Shiva’s Salon · {fmtDate(businessDate(receipt.date))}</p>
-          <p>{receipt.clientName} · {receipt.paymentMethod || "Payment unrecorded"}</p>
-          {receipt.receipt?.reference && <p>Reference {receipt.receipt.reference}</p>}
-          <dl>
-            {receipt.receipt ? receipt.receipt.lines.map((line) => (
-              <div key={`${line.kind}-${line.id}`}><dt>{line.name} × {line.quantity}</dt><dd>{fmtMoney(line.unitPaise * line.quantity / 100)}</dd></div>
-            )) : <>
-              <div><dt>{receipt.service}</dt><dd>{fmtMoney(receipt.price)}</dd></div>
-              {treatItems(receipt).map((item, index) => <div key={`${item.stockId}-${index}`}><dt>{item.name} × {item.qty}</dt><dd>{fmtMoney(item.unitPrice * item.qty)}</dd></div>)}
-            </>}
-            {receipt.discount > 0 && <div><dt>Discount</dt><dd>−{fmtMoney(receipt.discount)}</dd></div>}
-            <div className="checkout-receipt-total"><dt>Total</dt><dd>{fmtMoney(treatNet(receipt))}</dd></div>
-          </dl>
-        </div>
+        <article className="checkout-receipt receipt-print">
+          <header className="receipt-brand-header">
+            <div className="receipt-brand-identity"><img src="/logo.webp" alt="" /><div><strong>Shiva’s Salon</strong><span>Bhavnagar, Gujarat</span></div></div>
+            <span className="receipt-payment-badge">{receipt.paymentMethod ? <><CheckCircle2 size={15} aria-hidden="true" /> Paid</> : "Payment unrecorded"}</span>
+          </header>
+          <div className="receipt-main">
+            <h1 tabIndex={-1} ref={receiptHeading}>{receipt.receipt ? `Receipt ${receipt.receipt.number}` : "Recorded visit"}</h1>
+            <p className="receipt-date">{fmtDate(businessDate(receipt.date))}</p>
+            <dl className="receipt-meta">
+              <div><dt>Customer</dt><dd>{receipt.clientName}</dd></div>
+              <div><dt>Payment method</dt><dd>{receipt.paymentMethod || "Unrecorded"}</dd></div>
+              {receipt.receipt?.reference && <div><dt>Payment reference</dt><dd>{receipt.receipt.reference}</dd></div>}
+            </dl>
+            <table className="receipt-lines" aria-label="Receipt items">
+              <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Rate</th><th scope="col">Amount</th></tr></thead>
+              <tbody>
+                {receipt.receipt ? receipt.receipt.lines.map((line) => (
+                  <tr key={`${line.kind}-${line.id}`}>
+                    <td><strong>{line.name}</strong><small>{line.kind === "service" ? "Service" : "Product"}</small></td>
+                    <td>{line.quantity}</td><td>{fmtMoney(line.unitPaise / 100)}</td><td>{fmtMoney(line.unitPaise * line.quantity / 100)}</td>
+                  </tr>
+                )) : <>
+                  <tr><td>{receipt.service}</td><td>1</td><td>{fmtMoney(receipt.price)}</td><td>{fmtMoney(receipt.price)}</td></tr>
+                  {treatItems(receipt).map((item, index) => <tr key={`${item.stockId}-${index}`}><td>{item.name}</td><td>{item.qty}</td><td>{fmtMoney(item.unitPrice)}</td><td>{fmtMoney(item.unitPrice * item.qty)}</td></tr>)}
+                </>}
+              </tbody>
+            </table>
+            <dl className="receipt-totals">
+              <div><dt>Subtotal</dt><dd>{fmtMoney(receipt.receipt ? receipt.receipt.subtotalPaise / 100 : treatNet(receipt) + receipt.discount)}</dd></div>
+              {receipt.discount > 0 && <div><dt>Discount</dt><dd>−{fmtMoney(receipt.discount)}</dd></div>}
+              <div className="checkout-receipt-total"><dt>{receipt.paymentMethod ? "Total paid" : "Total"}</dt><dd>{fmtMoney(treatNet(receipt))}</dd></div>
+            </dl>
+            <footer className="receipt-thanks">Thank you for visiting Shiva’s Salon.</footer>
+          </div>
+        </article>
       </section>
     );
   }
