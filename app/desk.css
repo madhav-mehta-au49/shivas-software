@@ -102,9 +102,10 @@
 .desk-page-heading { align-items: flex-end; margin-bottom: 18px; }
 .desk-page-heading h1 { font-size: clamp(26px, 3vw, 35px); letter-spacing: -.055em; font-weight: 800; margin-bottom: 7px; }
 .desk-dashboard p, .desk-chart-key { color: var(--desk-muted); font-size: 12px; }
-.desk-range-group, .desk-range-group time, .desk-range { display: flex; align-items: center; gap: 8px; }
+.desk-range-group, .desk-date-filter, .desk-range { display: flex; align-items: center; gap: 8px; }
 .desk-range-group { flex-wrap: wrap; }
-.desk-range-group time { font-size: 12px; color: var(--desk-muted); white-space: nowrap; }
+.desk-date-filter { font-size: 12px; color: var(--desk-muted); white-space: nowrap; }
+.desk-date-filter input { color: var(--desk-dark); background: var(--desk-panel); border: 1px solid var(--desk-line); border-radius: 10px; padding: 8px; min-height: 36px; font: inherit; }
 .desk-range { gap: 2px; padding: 3px; border: 1px solid var(--desk-line); border-radius: 11px; background: var(--desk-panel); }
 .desk-range button { background: transparent; border: 0; border-radius: 8px; color: var(--desk-muted); font-size: 11px; font-weight: 700; padding: 8px; cursor: pointer; }
 .desk-range button[aria-pressed="true"] { color: #432a19; background: var(--desk-tint); }
@@ -179,7 +180,6 @@
   .desk-metrics { gap: 8px; }
   .desk-metric-top > span { width: 27px; height: 27px; }
   .desk-breadcrumb > span, .desk-breadcrumb > svg { display: none; }
-  .desk-range-group time { display: none; }
 }
 @media print { .desk-shell { display: block; } .desk-sidebar, .desk-toolbar, .desk-skip { display: none !important; } .desk-main { padding: 0; } }
 

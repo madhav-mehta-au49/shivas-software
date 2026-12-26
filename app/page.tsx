@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  ArrowUpRight, CalendarDays, CreditCard, IndianRupee, PackageOpen,
+  ArrowUpRight, CreditCard, IndianRupee, PackageOpen,
   ReceiptText, Wallet, WalletCards
 } from "lucide-react";
 import {
@@ -32,6 +32,7 @@ export default function Dashboard() {
   const expenses = useStore(expensesStore);
   const [today, setToday] = useState(() => todayISO());
   const [days, setDays] = useState<number>(1);
+  const [selectedDate, setSelectedDate] = useState("");
 
   useEffect(() => {
     const refresh = () => setToday(todayISO());
@@ -43,10 +44,11 @@ export default function Dashboard() {
     };
   }, []);
 
-  const start = dateBefore(today, days - 1);
+  const end = selectedDate || today;
+  const start = dateBefore(end, days - 1);
   const inRange = (value: string) => {
     const date = businessDate(value);
-    return date >= start && date <= today;
+    return date >= start && date <= end;
   };
   const paid = treatments.filter((entry) => entry.paymentMethod);
   const selection = paid.filter((entry) => inRange(entry.date));
@@ -59,7 +61,7 @@ export default function Dashboard() {
     .sort((a, b) => (b.receipt?.createdAt ?? b.date).localeCompare(a.receipt?.createdAt ?? a.date));
   const chartDays = Math.max(days, 7);
   const trend = Array.from({ length: chartDays }, (_, i) => {
-    const date = dateBefore(today, chartDays - i - 1);
+    const date = dateBefore(end, chartDays - i - 1);
     const label = new Date(`${date}T12:00:00+05:30`).toLocaleDateString("en-IN", {
       ...(chartDays === 7 ? {weekday:"short"} : {day:"numeric"}), timeZone:"Asia/Kolkata"
     });
@@ -93,10 +95,23 @@ export default function Dashboard() {
           <p>Front desk collections, activity and inventory.</p>
         </div>
         <div className="desk-range-group">
-          <time dateTime={today}><CalendarDays size={15} aria-hidden="true" />{fmtDate(today)}</time>
+          <label className="desk-date-filter">
+            <span>Specific day</span>
+            <input
+              type="date"
+              value={selectedDate}
+              max={today}
+              onChange={(event) => {
+                const { value, validity } = event.currentTarget;
+                if (!validity.valid) return;
+                setSelectedDate(value);
+                setDays(1);
+              }}
+            />
+          </label>
           <div className="desk-range" role="group" aria-label="Dashboard period">
             {RANGES.map((range) => (
-              <button key={range.days} type="button" aria-pressed={days === range.days} onClick={() => setDays(range.days)}>{range.label}</button>
+              <button key={range.days} type="button" aria-pressed={!selectedDate && days === range.days} onClick={() => { setSelectedDate(""); setDays(range.days); }}>{range.label}</button>
             ))}
           </div>
         </div>
@@ -106,7 +121,7 @@ export default function Dashboard() {
         {cards.map(({label,value,icon:Icon,featured,note}, index) => (
           <article key={label} style={{ animationDelay: `${index * 55}ms` }} className={`desk-panel desk-metric${featured ? " desk-featured" : ""}`}>
             <div className="desk-metric-top"><h2>{label}</h2><span><Icon size={17} strokeWidth={1.85} aria-hidden="true" /></span></div>
-            <strong key={`${days}-${value}`} className="desk-metric-value" data-testid={featured ? "today-collections" : undefined}>{value}</strong>
+            <strong key={`${end}-${days}-${value}`} className="desk-metric-value" data-testid={featured ? "today-collections" : undefined}>{value}</strong>
             <p>{note}</p>
           </article>
         ))}
@@ -115,13 +130,13 @@ export default function Dashboard() {
       <div className="desk-insights">
         <section className="desk-panel desk-trend">
           <div className="desk-panel-heading">
-            <div><h2>Collections trend</h2><p>Last {chartDays} days</p></div>
+            <div><h2>Collections trend</h2><p>{selectedDate ? `${chartDays} days ending ${fmtDate(end)}` : `Last ${chartDays} days`}</p></div>
             <span className="desk-chart-key"><i /> Recorded payments</span>
           </div>
-          <div className="desk-bars" key={chartDays} role="img" aria-label={trend.map((point) => `${fmtDate(point.date)}: ${fmtMoney(point.value)}`).join(", ")}>
+          <div className="desk-bars" key={`${end}-${chartDays}`} role="img" aria-label={trend.map((point) => `${fmtDate(point.date)}: ${fmtMoney(point.value)}`).join(", ")}>
             {trend.map((point, i) => (
               <div className="desk-bar-column" key={point.date} title={`${fmtDate(point.date)} · ${fmtMoney(point.value)}`}>
-                <div className="desk-bar-track"><div className={point.date === today ? "desk-bar is-today" : "desk-bar"} style={{height:`${(point.value / maximum) * 100}%`, animationDelay:`${Math.min(i * 28, 250)}ms`}} /></div>
+                <div className="desk-bar-track"><div className={point.date === end ? "desk-bar is-today" : "desk-bar"} style={{height:`${(point.value / maximum) * 100}%`, animationDelay:`${Math.min(i * 28, 250)}ms`}} /></div>
                 <span>{chartDays === 7 || i % 5 === 0 ? point.label : "\u00a0"}</span>
               </div>
             ))}
@@ -130,7 +145,7 @@ export default function Dashboard() {
         <section className="desk-panel desk-collections">
           <h2>Payment breakdown</h2>
           <p>Recorded collections</p>
-          <div className="desk-donut" key={days} style={{background:collections > 0 ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
+          <div className="desk-donut" key={`${end}-${days}`} style={{background:collections > 0 ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
             <div><span>Total</span><strong>{fmtMoney(collections)}</strong></div>
           </div>
           <dl className="desk-payments">
