@@ -5,10 +5,11 @@ import { ArrowLeft, ArrowUpRight, CheckCircle2, CreditCard, Minus, Package, Plus
 import {
   businessDate, clientsStore, fmtDate, fmtMoney, normalizedPhone, retailPrice,
   saveCheckout, servicesStore, stockStore, todayISO, treatItems, treatNet,
-  treatmentsStore, uid, type CheckoutLineRequest, type PaymentMethod, type Treatment,
+  treatmentsStore, uid, voidCheckout, type CheckoutLineRequest, type PaymentMethod, type Treatment,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
 import { DeskDataTable } from "@/components/ui/datatable-1";
+import { Field, Modal } from "@/components/UI";
 import "./checkout.css";
 
 const METHODS = [
@@ -33,6 +34,7 @@ export default function Checkout() {
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   const [receiptId, setReceiptId] = useState("");
+  const [voidDraft, setVoidDraft] = useState<{ id: string; reason: string; error: string } | null>(null);
   const requestId = useRef("");
   const submitted = useRef(false);
   const customerInput = useRef<HTMLInputElement>(null);
@@ -152,19 +154,48 @@ export default function Checkout() {
       <section className="checkout-receipt-view">
         <div className="checkout-receipt-actions">
           <button className="checkout-secondary" onClick={returnToCheckout}><ArrowLeft size={16} aria-hidden="true" />Back to checkout</button>
+          {receipt.receipt && !receipt.voided && <button className="checkout-secondary"
+            onClick={() => setVoidDraft({ id: receipt.id, reason: "", error: "" })}>Void receipt</button>}
           <button className="desk-primary" onClick={() => {
             document.body.classList.add("printing-receipt");
             try { window.print(); } finally { document.body.classList.remove("printing-receipt"); }
           }}><Printer size={17} aria-hidden="true" />Print / Save as PDF</button>
         </div>
+        <Modal open={voidDraft?.id === receipt.id && !receipt.voided} onClose={() => setVoidDraft(null)} title="Void receipt">
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (!voidDraft) return;
+            try {
+              voidCheckout(receipt.id, voidDraft.reason);
+              setVoidDraft(null);
+            } catch (cause) {
+              setVoidDraft({ ...voidDraft, error: cause instanceof Error ? cause.message : "Unable to void this receipt." });
+            }
+          }}>
+            <p>This records a reversal today and restores the stock used by the receipt. Handle any customer refund separately.</p>
+            <Field label="Reason">
+              <input required value={voidDraft?.reason ?? ""} onChange={(event) => {
+                if (voidDraft) setVoidDraft({ ...voidDraft, reason: event.target.value, error: "" });
+              }} />
+            </Field>
+            {voidDraft?.error && <p className="checkout-error" role="alert">{voidDraft.error}</p>}
+            <div className="form-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setVoidDraft(null)}>Cancel</button>
+              <button type="submit" className="btn">Confirm void</button>
+            </div>
+          </form>
+        </Modal>
         <article className="checkout-receipt receipt-print">
           <header className="receipt-brand-header">
             <div className="receipt-brand-identity"><img src="/logo.webp" alt="" /><div><strong>Shiva’s Salon</strong><span>Bhavnagar, Gujarat</span></div></div>
-            <span className="receipt-payment-badge">{receipt.paymentMethod ? <><CheckCircle2 size={15} aria-hidden="true" /> Paid</> : "Payment unrecorded"}</span>
+            <span className="receipt-payment-badge">{receipt.voided ? "Voided" : receipt.paymentMethod ? <><CheckCircle2 size={15} aria-hidden="true" /> Paid</> : "Payment unrecorded"}</span>
           </header>
           <div className="receipt-main">
             <h1 tabIndex={-1} ref={receiptHeading}>{receipt.receipt ? `Receipt ${receipt.receipt.number}` : "Recorded visit"}</h1>
             <p className="receipt-date">{fmtDate(businessDate(receipt.date))}</p>
+            {receipt.voided && <p className="checkout-error">
+              Voided on {fmtDate(businessDate(receipt.voided.at))} · {receipt.voided.reason}
+            </p>}
             <dl className="receipt-meta">
               <div><dt>Customer</dt><dd>{receipt.clientName}</dd></div>
               <div><dt>Payment method</dt><dd>{receipt.paymentMethod || "Unrecorded"}</dd></div>
@@ -187,7 +218,7 @@ export default function Checkout() {
             <dl className="receipt-totals">
               <div><dt>Subtotal</dt><dd>{fmtMoney(receipt.receipt ? receipt.receipt.subtotalPaise / 100 : treatNet(receipt) + receipt.discount)}</dd></div>
               {receipt.discount > 0 && <div><dt>Discount</dt><dd>−{fmtMoney(receipt.discount)}</dd></div>}
-              <div className="checkout-receipt-total"><dt>{receipt.paymentMethod ? "Total paid" : "Total"}</dt><dd>{fmtMoney(treatNet(receipt))}</dd></div>
+              <div className="checkout-receipt-total"><dt>{receipt.voided ? "Original total" : receipt.paymentMethod ? "Total paid" : "Total"}</dt><dd>{fmtMoney(treatNet(receipt))}</dd></div>
             </dl>
             <footer className="receipt-thanks">Thank you for visiting Shiva’s Salon.</footer>
           </div>
@@ -288,7 +319,7 @@ export default function Checkout() {
           searchPlaceholder="Search receipts"
           matches={(entry, query) => `${entry.receipt?.number ?? ""} ${entry.clientName} ${entry.paymentMethod}`.toLowerCase().includes(query)}
           columns={[
-            { key:"number", heading:"Receipt", cell:(entry) => entry.receipt?.number ?? "Earlier entry" },
+            { key:"number", heading:"Receipt", cell:(entry) => <>{entry.receipt?.number ?? "Earlier entry"} {entry.voided && <span className="desk-payment-tag">Voided</span>}</> },
             { key:"customer", heading:"Customer", cell:(entry) => <span className="desk-customer"><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</span> },
             { key:"date", heading:"Date", cell:(entry) => fmtDate(businessDate(entry.date)) },
             { key:"payment", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span> },

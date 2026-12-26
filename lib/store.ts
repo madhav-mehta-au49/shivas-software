@@ -39,6 +39,7 @@ export interface Treatment {
   paymentMethod: PaymentMethod;
   items?: PurchaseItem[]; // products bought along with this visit
   receipt?: CheckoutReceipt;
+  voided?: { at: string; reason: string };
 }
 
 export interface Service {
@@ -74,6 +75,15 @@ export interface Restock {
   unitCost: number;
   date: string; // ISO date
   note: string;
+  createdAt: string;
+}
+
+export interface StockAdjustment {
+  id: string;
+  stockId: string;
+  itemName: string;
+  delta: number;
+  reason: string;
   createdAt: string;
 }
 
@@ -151,6 +161,7 @@ export const treatmentsStore = createStore<Treatment>("saloon_treatments", []);
 export const stockStore = createStore<StockItem>("saloon_stock", []);
 export const expensesStore = createStore<Expense>("saloon_expenses", []);
 export const servicesStore = createStore<Service>("saloon_services", []);
+export const adjustmentsStore = createStore<StockAdjustment>("saloon_adjustments", []);
 export const restocksStore = createStore<Restock>("saloon_restocks", []);
 
 // ---------------------------------------------------------------------------
@@ -308,7 +319,7 @@ export type CheckoutReceipt = {
   discountPaise: number;
   totalPaise: number;
   reference: string;
-  stockDeductions: { productId: string; quantity: number }[];
+  stockDeductions: { productId: string; quantity: number; unitCostPaise?: number; itemName?: string }[];
 };
 
 export function normalizedPhone(value: string): string {
@@ -320,12 +331,13 @@ const demoRetailPrices: Record<string, number> = { s1: 240, s2: 350, s5: 420 };
 
 export function retailPrice(product: StockItem): number | undefined {
   // Samples saved in Phase 1 did not yet include a separate retail price.
-  return product.retailPrice ?? demoRetailPrices[product.id];
+  const price = product.retailPrice ?? demoRetailPrices[product.id];
+  return price !== undefined && price > 0 ? price : undefined;
 }
 
 function toPaise(price: number) {
   const rounded = Math.round(price * 100);
-  if (!Number.isSafeInteger(rounded) || rounded < 0) throw new Error("A catalog price is invalid.");
+  if (!Number.isSafeInteger(rounded) || price < 0) throw new Error("A catalog price is invalid.");
   return rounded;
 }
 
@@ -377,8 +389,12 @@ export function saveCheckout(request: CheckoutRequest): Treatment {
     if (line.kind === "service") {
       const service = services.find(({id}) => id === line.id);
       if (!service) throw new Error("A selected service is no longer available.");
+      const supply = products.find(({ id }) => id === service.linkedStockId);
       if (service.linkedStockId && service.deductQty > 0) deduct(service.linkedStockId, service.deductQty * line.quantity);
-      return { ...line, name: service.name, unitPaise: toPaise(service.price) };
+      return {
+        ...line, name: service.name, unitPaise: toPaise(service.price),
+        unitCostPaise: supply && service.deductQty > 0 ? toPaise(supply.purchasePrice * service.deductQty) : undefined,
+      };
     }
     const product = products.find(({id}) => id === line.id);
     const price = product && retailPrice(product);
@@ -417,7 +433,10 @@ export function saveCheckout(request: CheckoutRequest): Treatment {
       requestId: request.requestId, createdAt: now.toISOString(), lines, subtotalPaise,
       discountPaise: request.discountPaise, totalPaise: subtotalPaise - request.discountPaise,
       reference: request.reference?.trim() ?? "",
-      stockDeductions: [...deductions].map(([productId, quantity]) => ({ productId, quantity })),
+      stockDeductions: [...deductions].map(([productId, quantity]) => {
+        const product = products.find(({ id }) => id === productId)!;
+        return { productId, quantity, itemName: product.name, unitCostPaise: toPaise(product.purchasePrice) };
+      }),
     },
   };
 
@@ -434,4 +453,164 @@ export function saveCheckout(request: CheckoutRequest): Treatment {
     },
   });
   return entry;
+}
+
+function inventorySnapshot() {
+  const snapshot = readSnapshot();
+  if (!snapshot) throw new Error("Demo storage is unavailable.");
+  return {
+    snapshot,
+    products: (snapshot.collections[stockStore.key] ?? []) as StockItem[],
+    treatments: (snapshot.collections[treatmentsStore.key] ?? []) as Treatment[],
+    purchases: (snapshot.collections[restocksStore.key] ?? []) as Restock[],
+    adjustments: (snapshot.collections[adjustmentsStore.key] ?? []) as StockAdjustment[],
+  };
+}
+
+function validBusinessDay(date: string) {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === date && date <= todayISO();
+}
+
+function receiveUnits(item: StockItem, quantity: number, unitCost: number): StockItem {
+  const balance = item.quantity + quantity;
+  if (!Number.isSafeInteger(balance)) throw new Error("The resulting balance is invalid.");
+  const value = item.quantity * item.purchasePrice + quantity * unitCost;
+  return { ...item, quantity: balance, purchasePrice: toPaise(value / balance) / 100 };
+}
+
+export function receiveStock(input: Pick<Restock, "stockId" | "quantity" | "unitCost" | "supplier" | "date" | "note">) {
+  const { snapshot, products, purchases } = inventorySnapshot();
+  const item = products.find(({ id }) => id === input.stockId);
+  const supplier = input.supplier.trim();
+  if (!item) throw new Error("This item is no longer in inventory.");
+  if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw new Error("Enter a positive whole quantity.");
+  if (!supplier || !validBusinessDay(input.date)) throw new Error("Enter a supplier and a valid purchase date.");
+  const unitCost = toPaise(input.unitCost) / 100;
+  const updated = { ...receiveUnits(item, input.quantity, unitCost), supplier };
+  const purchase: Restock = {
+    ...input, supplier, unitCost, itemName: item.name, id: uid(),
+    note: input.note.trim(), createdAt: new Date().toISOString(),
+  };
+  writeSnapshot({ ...snapshot, collections: {
+    ...snapshot.collections,
+    [stockStore.key]: products.map((row) => row.id === item.id ? updated : row),
+    [restocksStore.key]: [...purchases, purchase],
+  } });
+}
+
+export function adjustStock(stockId: string, delta: number, reason: string) {
+  const { snapshot, products, adjustments } = inventorySnapshot();
+  const item = products.find(({ id }) => id === stockId);
+  if (!item) throw new Error("This item is no longer in inventory.");
+  const quantity = item.quantity + delta;
+  if (!Number.isSafeInteger(delta) || delta === 0 || !Number.isSafeInteger(quantity) || quantity < 0) {
+    throw new Error("Enter a nonzero whole adjustment that leaves stock at zero or above.");
+  }
+  if (!reason.trim()) throw new Error("Enter a reason for the adjustment.");
+  const movement: StockAdjustment = {
+    id: uid(), stockId, itemName: item.name, delta, reason: reason.trim(),
+    createdAt: new Date().toISOString(),
+  };
+  writeSnapshot({ ...snapshot, collections: {
+    ...snapshot.collections,
+    [stockStore.key]: products.map((row) => row.id === stockId ? { ...row, quantity } : row),
+    [adjustmentsStore.key]: [...adjustments, movement],
+  } });
+}
+
+export function removeUnusedStock(stockId: string) {
+  const { snapshot, products, purchases, adjustments, treatments } = inventorySnapshot();
+  if (products.some((item) => item.id === stockId && item.quantity !== 0) ||
+      purchases.some((purchase) => purchase.stockId === stockId) ||
+      adjustments.some((entry) => entry.stockId === stockId) ||
+      servicesStore.read().some((service) => service.linkedStockId === stockId) ||
+      treatments.some((entry) => entry.receipt?.stockDeductions.some((line) => line.productId === stockId)
+        || treatItems(entry).some((line) => line.stockId === stockId))) {
+    throw new Error("This item has a balance, movement history, or linked service.");
+  }
+  writeSnapshot({ ...snapshot, collections: {
+    ...snapshot.collections, [stockStore.key]: products.filter(({ id }) => id !== stockId),
+  } });
+}
+
+export function voidCheckout(id: string, reason: string) {
+  const { snapshot, products, treatments } = inventorySnapshot();
+  const entry = treatments.find((row) => row.id === id);
+  if (!entry?.receipt) throw new Error("Only numbered receipts can be voided.");
+  if (entry.voided) return entry;
+  if (!reason.trim()) throw new Error("Enter a reason for voiding this receipt.");
+  const deductions = entry.receipt.stockDeductions;
+  if (deductions.some((line) => !products.some((product) => product.id === line.productId))) {
+    throw new Error("A stock item on this receipt is missing. The receipt was not voided.");
+  }
+  const updated = { ...entry, voided: { at: new Date().toISOString(), reason: reason.trim() } };
+  writeSnapshot({ ...snapshot, collections: {
+    ...snapshot.collections,
+    [treatmentsStore.key]: treatments.map((row) => row.id === id ? updated : row),
+    [stockStore.key]: products.map((product) => {
+      const line = deductions.find((deduction) => deduction.productId === product.id);
+      if (!line) return product;
+      const savedCost = line.unitCostPaise ?? entry.receipt?.lines.find((row) =>
+        row.kind === "product" && row.id === product.id)?.unitCostPaise;
+      return receiveUnits(product, line.quantity, savedCost === undefined ? product.purchasePrice : savedCost / 100);
+    }),
+  } });
+  return updated;
+}
+
+export function paymentEvents(treatments: Treatment[]) {
+  return treatments.flatMap((entry) => {
+    if (!entry.paymentMethod) return [];
+    const amount = treatNet(entry);
+    const cost = (entry.receipt?.lines.reduce((sum, line) =>
+      sum + (line.unitCostPaise ?? 0) * line.quantity, 0) ?? 0) / 100;
+    const payment = { date: businessDate(entry.date), method: entry.paymentMethod, amount, cost };
+    return entry.voided ? [payment, { ...payment, date: businessDate(entry.voided.at), amount: -amount, cost: -cost }] : [payment];
+  });
+}
+
+export function saveExpense(values: Pick<Expense, "category" | "amount" | "description" | "date">, id?: string) {
+  const amount = toPaise(values.amount) / 100;
+  if (!values.category.trim() || amount <= 0 || !validBusinessDay(values.date)) {
+    throw new Error("Enter a category, positive amount, and valid expense date.");
+  }
+  const entries = expensesStore.read();
+  const existing = entries.find((entry) => entry.id === id);
+  if (id && !existing) throw new Error("This expense is no longer available.");
+  const expense = {
+    ...values, amount, description: values.description.trim(),
+    id: existing?.id ?? uid(), createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+  expensesStore.write(existing ? entries.map((entry) => entry.id === id ? expense : entry) : [...entries, expense]);
+}
+
+export function saveStockItem(
+  values: Pick<StockItem, "name" | "category" | "quantity" | "minQuantity" | "unit" | "purchasePrice" | "retailPrice" | "supplier" | "expiryDate">,
+  id?: string,
+) {
+  const { snapshot, products, adjustments } = inventorySnapshot();
+  const existing = products.find((item) => item.id === id);
+  if (id && !existing) throw new Error("This item is no longer in inventory.");
+  const quantity = existing?.quantity ?? values.quantity;
+  if (!values.name.trim() || !Number.isSafeInteger(quantity) || quantity < 0 ||
+      !Number.isSafeInteger(values.minQuantity) || values.minQuantity < 0) {
+    throw new Error("Enter a product name and valid stock quantities.");
+  }
+  const now = new Date().toISOString();
+  const item: StockItem = {
+    ...values, name: values.name.trim(), quantity,
+    purchasePrice: existing?.purchasePrice ?? toPaise(values.purchasePrice) / 100,
+    retailPrice: values.retailPrice === undefined ? undefined : toPaise(values.retailPrice) / 100,
+    unit: existing?.unit ?? values.unit, id: existing?.id ?? uid(), createdAt: existing?.createdAt ?? now,
+  };
+  const opening = !existing && quantity > 0 ? [{
+    id: uid(), stockId: item.id, itemName: item.name, delta: quantity, reason: "Opening balance", createdAt: now,
+  }] : [];
+  writeSnapshot({ ...snapshot, collections: {
+    ...snapshot.collections,
+    [stockStore.key]: existing ? products.map((row) => row.id === id ? item : row) : [...products, item],
+    [adjustmentsStore.key]: [...adjustments, ...opening],
+  } });
 }

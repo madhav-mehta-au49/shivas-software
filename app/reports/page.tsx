@@ -9,6 +9,9 @@ import {
   fmtMoney,
   fmtDate,
   treatNet,
+  businessDate,
+  paymentEvents,
+  todayISO,
   Treatment,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
@@ -36,25 +39,19 @@ const PIE_COLORS = [
 ];
 
 function inWindow(dateStr: string, range: Range, now: Date): boolean {
-  const d = new Date(dateStr);
-  if (range === "daily") {
-    return d.toDateString() === now.toDateString();
-  }
-  if (range === "weekly") {
-    const start = new Date(now);
-    start.setDate(now.getDate() - 7);
-    return d >= start && d <= now;
-  }
-  if (range === "monthly") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    return d >= start && d <= now;
-  }
-  const start = new Date(now.getFullYear(), 0, 1);
-  return d >= start && d <= now;
+  const date = businessDate(dateStr);
+  const today = now.toISOString().slice(0, 10);
+  const monday = new Date(now);
+  monday.setUTCDate(now.getUTCDate() - (now.getUTCDay() + 6) % 7);
+  const start = {
+    daily: today, weekly: monday.toISOString().slice(0, 10),
+    monthly: `${today.slice(0, 7)}-01`, yearly: `${today.slice(0, 4)}-01-01`,
+  }[range];
+  return date >= start && date <= today;
 }
 
-function endOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+function utcDate(year: number, month: number, day: number) {
+  return new Date(Date.UTC(year, month, day));
 }
 
 function buildTrend(
@@ -66,53 +63,50 @@ function buildTrend(
 
   if (range === "daily") {
     for (let i = 6; i >= 0; i--) {
-      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const s = utcDate(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i);
       buckets.push({
         start: s,
-        end: endOfDay(s),
-        label: s.toLocaleDateString("en-IN", { weekday: "short" }),
+        end: s,
+        label: s.toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" }),
       });
     }
   } else if (range === "weekly") {
-    const dow = (now.getDay() + 6) % 7; // 0 = Monday
-    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow);
+    const dow = (now.getUTCDay() + 6) % 7; // 0 = Monday
+    const weekStart = utcDate(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow);
     for (let i = 7; i >= 0; i--) {
       const s = new Date(weekStart);
-      s.setDate(weekStart.getDate() - i * 7);
+      s.setUTCDate(weekStart.getUTCDate() - i * 7);
       const e = new Date(s);
-      e.setDate(s.getDate() + 6);
+      e.setUTCDate(s.getUTCDate() + 6);
       buckets.push({
         start: s,
-        end: endOfDay(e),
-        label: s.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
+        end: e,
+        label: s.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "UTC" }),
       });
     }
   } else if (range === "monthly") {
     for (let i = 11; i >= 0; i--) {
-      const s = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const e = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
+      const s = utcDate(now.getUTCFullYear(), now.getUTCMonth() - i, 1);
+      const e = utcDate(now.getUTCFullYear(), now.getUTCMonth() - i + 1, 0);
       buckets.push({
         start: s,
-        end: endOfDay(e),
-        label: s.toLocaleDateString("en-IN", { month: "short" }),
+        end: e,
+        label: s.toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" }),
       });
     }
   } else {
     for (let i = 4; i >= 0; i--) {
-      const s = new Date(now.getFullYear() - i, 0, 1);
-      const e = new Date(now.getFullYear() - i, 11, 31);
-      buckets.push({ start: s, end: endOfDay(e), label: String(s.getFullYear()) });
+      const s = utcDate(now.getUTCFullYear() - i, 0, 1);
+      const e = utcDate(now.getUTCFullYear() - i, 11, 31);
+      buckets.push({ start: s, end: e, label: String(s.getUTCFullYear()) });
     }
   }
 
-  return buckets.map((b) => ({
-    label: b.label,
-    value: treatments
-      .filter((t) => {
-        const d = new Date(t.date);
-        return d >= b.start && d <= b.end;
-      })
-      .reduce((sum, t) => sum + treatNet(t), 0),
+  const payments = paymentEvents(treatments);
+  return buckets.map(({ label, start, end }) => ({
+    label,
+    value: payments.filter(({ date }) => date >= start.toISOString().slice(0, 10)
+      && date <= end.toISOString().slice(0, 10)).reduce((sum, payment) => sum + payment.amount, 0),
   }));
 }
 
@@ -133,15 +127,17 @@ export default function Reports() {
 
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
-    setNow(new Date());
+    setNow(new Date(`${todayISO()}T00:00:00Z`));
   }, []);
 
   const data = useMemo(() => {
     if (!now) return null;
-    const inT = treatments.filter((t) => inWindow(t.date, range, now));
+    const inT = treatments.filter((t) => inWindow(t.date, range, now) && !t.voided);
     const inE = expenses.filter((e) => inWindow(e.date, range, now));
 
-    const revenue = inT.reduce((s, t) => s + treatNet(t), 0);
+    const payments = paymentEvents(treatments).filter(({ date }) => inWindow(date, range, now));
+    const revenue = payments.reduce((sum, payment) => sum + payment.amount, 0);
+    const stockCost = payments.reduce((sum, payment) => sum + payment.cost, 0);
     const cost = inE.reduce((s, e) => s + e.amount, 0);
 
     const serviceCount: Record<string, number> = {};
@@ -175,7 +171,8 @@ export default function Reports() {
     return {
       revenue,
       cost,
-      profit: revenue - cost,
+      stockCost,
+      profit: revenue - cost - stockCost,
       inT,
       inE,
       topServices,
@@ -242,10 +239,10 @@ export default function Reports() {
           tone="red"
         />
         <StatCard
-          label="Net Profit"
+          label="Estimated Profit"
           value={fmtMoney(data.profit)}
           tone={data.profit >= 0 ? "green" : "red"}
-          sub="Revenue − Expenses"
+          sub={`After recorded expenses and ${fmtMoney(data.stockCost)} net stock cost`}
         />
       </div>
 

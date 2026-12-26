@@ -260,3 +260,5 @@
   .desk-table-scroll { overflow: visible; }
   .desk-datatable table { min-width: 0; }
 }
+
+.desk-bar.is-reversal { background: #a34946; }

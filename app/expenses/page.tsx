@@ -1,12 +1,12 @@
 "use client";
 
 import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 
 import { useEffect, useMemo, useState } from "react";
 import {
   expensesStore,
-  uid,
+  saveExpense,
   todayISO,
   fmtMoney,
   fmtDate,
@@ -21,7 +21,7 @@ const CATEGORIES = [
   "Rent",
   "Water Bill",
   "Internet",
-  "Products / Supplies",
+  "Non-stock supplies",
   "Other",
 ];
 
@@ -36,21 +36,25 @@ export default function Expenses() {
   const expenses = useStore(expensesStore);
 
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
   const [editing, setEditing] = useState<Expense | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [month, setMonth] = useState("");
   const [catFilter, setCatFilter] = useState("All");
+  const categories = [...new Set([...CATEGORIES, ...expenses.map((entry) => entry.category)])];
   useEffect(() => {
     setMonth(todayISO().slice(0, 7));
   }, []);
 
   function openAdd() {
+    setError("");
     setEditing(null);
     setForm({ ...emptyForm, date: todayISO() });
     setOpen(true);
   }
 
   function openEdit(e: Expense) {
+    setError("");
     setEditing(e);
     setForm({
       category: e.category,
@@ -63,33 +67,14 @@ export default function Expenses() {
 
   function save(ev: React.FormEvent) {
     ev.preventDefault();
-    if (!form.amount) return;
-    if (editing) {
-      expensesStore.write(
-        expenses.map((e) =>
-          e.id === editing.id
-            ? {
-                ...e,
-                category: form.category,
-                amount: parseFloat(form.amount) || 0,
-                description: form.description.trim(),
-                date: form.date || todayISO(),
-              }
-            : e
-        )
-      );
-    } else {
-      const exp: Expense = {
-        id: uid(),
-        category: form.category,
-        amount: parseFloat(form.amount) || 0,
-        description: form.description.trim(),
-        date: form.date || todayISO(),
-        createdAt: new Date().toISOString(),
-      };
-      expensesStore.write([...expenses, exp]);
+    try {
+      saveExpense({ ...form, amount: Number(form.amount) }, editing?.id);
+      setMonth(form.date.slice(0, 7));
+      setCatFilter("All");
+      setOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save. Try again.");
     }
-    setOpen(false);
   }
 
   function remove(id: string) {
@@ -123,7 +108,7 @@ export default function Expenses() {
       <div className="page-head">
         <div>
           <div className="page-title">Expenses</div>
-          <div className="page-sub">Track bills, salaries, rent and more</div>
+          <div className="page-sub">Track operating costs such as rent, utilities, and salaries. Enter inventory purchases under Stock.</div>
         </div>
         <div className="head-actions">
           <input
@@ -133,14 +118,14 @@ export default function Expenses() {
           />
           <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
             <option value="All">All categories</option>
-            {CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
           </select>
           <button className="btn" onClick={openAdd}>
-            + Add Expense
+            <Plus size={16} aria-hidden="true" /> Add Expense
           </button>
         </div>
       </div>
@@ -214,7 +199,7 @@ export default function Expenses() {
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
               >
-                {CATEGORIES.map((c) => (
+                {categories.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -225,7 +210,7 @@ export default function Expenses() {
               <input
                 required
                 type="number"
-                min="0"
+                min="0.01"
                 step="0.01"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
@@ -235,6 +220,8 @@ export default function Expenses() {
             <Field label="Date">
               <input
                 type="date"
+                required
+                max={todayISO()}
                 value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
               />
@@ -249,6 +236,7 @@ export default function Expenses() {
               />
             </Field>
           </div>
+          {error && <p className="alert alert-red" role="alert">{error}</p>}
           <div className="form-actions">
             <button
               type="button"

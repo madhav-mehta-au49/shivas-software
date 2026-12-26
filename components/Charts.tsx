@@ -32,15 +32,17 @@ export function LineChart({
 
   const max = Math.max(1, ...data.map((d) => d.value));
   const niceMax = niceCeil(max);
+  const min = Math.min(0, ...data.map((d) => d.value));
+  const niceMin = min < 0 ? -niceCeil(-min) : 0;
   const n = data.length;
   const x = (i: number) => padL + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW);
-  const y = (v: number) => padT + innerH - (v / niceMax) * innerH;
+  const y = (v: number) => padT + innerH - ((v - niceMin) / (niceMax - niceMin)) * innerH;
 
   const pts = data.map((d, i) => `${x(i)},${y(d.value)}`).join(" ");
   const areaPath =
-    `M ${x(0)},${padT + innerH} ` +
+    `M ${x(0)},${y(0)} ` +
     data.map((d, i) => `L ${x(i)},${y(d.value)}`).join(" ") +
-    ` L ${x(n - 1)},${padT + innerH} Z`;
+    ` L ${x(n - 1)},${y(0)} Z`;
 
   const gridLines = [0, 0.25, 0.5, 0.75, 1];
 
@@ -54,12 +56,13 @@ export function LineChart({
       </defs>
 
       {gridLines.map((g, i) => {
-        const gy = padT + innerH - g * innerH;
+        const value = niceMin + g * (niceMax - niceMin);
+        const gy = y(value);
         return (
           <g key={i}>
             <line x1={padL} y1={gy} x2={W - padR} y2={gy} stroke="#e5e7eb" strokeWidth="1" />
             <text x={padL - 8} y={gy + 3} textAnchor="end" className="chart-axis">
-              {money ? compact(niceMax * g) : Math.round(niceMax * g)}
+              {money ? compact(value) : Math.round(value)}
             </text>
           </g>
         );

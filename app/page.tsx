@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   businessDate, expensesStore, fmtDate, fmtMoney, stockStore,
-  todayISO, treatmentsStore, treatNet,
+  todayISO, treatmentsStore, treatNet, paymentEvents,
 } from "@/lib/store";
 import { useStore } from "@/lib/useStore";
 import { DeskDataTable } from "@/components/ui/datatable-1";
@@ -50,9 +50,12 @@ export default function Dashboard() {
     const date = businessDate(value);
     return date >= start && date <= end;
   };
-  const paid = treatments.filter((entry) => entry.paymentMethod);
-  const selection = paid.filter((entry) => inRange(entry.date));
-  const collections = selection.reduce((total, entry) => total + treatNet(entry), 0);
+  const payments = paymentEvents(treatments);
+  const selection = payments.filter((entry) => inRange(entry.date));
+  const paidCount = treatments.filter((entry) =>
+    entry.paymentMethod && inRange(entry.date) && (!entry.voided || businessDate(entry.voided.at) > end),
+  ).length;
+  const collections = selection.reduce((total, entry) => total + entry.amount, 0);
   const operatingExpenses = expenses.filter((expense) => inRange(expense.date))
     .reduce((total, expense) => total + expense.amount, 0);
   const lowStock = stock.filter((item) => item.quantity <= item.minQuantity);
@@ -65,13 +68,13 @@ export default function Dashboard() {
     const label = new Date(`${date}T12:00:00+05:30`).toLocaleDateString("en-IN", {
       ...(chartDays === 7 ? {weekday:"short"} : {day:"numeric"}), timeZone:"Asia/Kolkata"
     });
-    return { date, label, value: paid.filter((entry) => businessDate(entry.date) === date)
-      .reduce((total, entry) => total + treatNet(entry), 0) };
+    return { date, label, value: payments.filter((entry) => entry.date === date)
+      .reduce((total, entry) => total + entry.amount, 0) };
   });
-  const maximum = Math.max(...trend.map(({value}) => value), 1);
+  const maximum = Math.max(...trend.map(({value}) => Math.abs(value)), 1);
   const methods = METHODS.map(({name, icon, tone}) => ({
-    name, icon, tone, amount: selection.filter((entry) => entry.paymentMethod === name)
-      .reduce((total, entry) => total + treatNet(entry), 0),
+    name, icon, tone, amount: selection.filter((entry) => entry.method === name)
+      .reduce((total, entry) => total + entry.amount, 0),
   }));
   let runningPercent = 0;
   const segments = methods.map(({tone,amount}) => {
@@ -81,8 +84,8 @@ export default function Dashboard() {
   });
 
   const cards = [
-    { label: "Collections", value: fmtMoney(collections), icon: IndianRupee, featured: true, note: "Recorded payments" },
-    { label: "Paid entries", value: selection.length, icon: ReceiptText, note: "Completed at the desk" },
+    { label: "Collections", value: fmtMoney(collections), icon: IndianRupee, featured: true, note: "Net of voids" },
+    { label: "Paid entries", value: paidCount, icon: ReceiptText, note: "Completed at the desk" },
     { label: "Operating expenses", value: fmtMoney(operatingExpenses), icon: Wallet, note: "Recorded expenses" },
     { label: "Low-stock items", value: lowStock.length, icon: PackageOpen, note: "Current stock levels" },
   ];
@@ -131,12 +134,12 @@ export default function Dashboard() {
         <section className="desk-panel desk-trend">
           <div className="desk-panel-heading">
             <div><h2>Collections trend</h2><p>{selectedDate ? `${chartDays} days ending ${fmtDate(end)}` : `Last ${chartDays} days`}</p></div>
-            <span className="desk-chart-key"><i /> Recorded payments</span>
+            <span className="desk-chart-key"><i /> Net collections{trend.some((point) => point.value < 0) && " · Red shows net reversals"}</span>
           </div>
           <div className="desk-bars" key={`${end}-${chartDays}`} role="img" aria-label={trend.map((point) => `${fmtDate(point.date)}: ${fmtMoney(point.value)}`).join(", ")}>
             {trend.map((point, i) => (
               <div className="desk-bar-column" key={point.date} title={`${fmtDate(point.date)} · ${fmtMoney(point.value)}`}>
-                <div className="desk-bar-track"><div className={point.date === end ? "desk-bar is-today" : "desk-bar"} style={{height:`${(point.value / maximum) * 100}%`, animationDelay:`${Math.min(i * 28, 250)}ms`}} /></div>
+                <div className="desk-bar-track"><div className={["desk-bar", point.date === end && "is-today", point.value < 0 && "is-reversal"].filter(Boolean).join(" ")} style={{height:`${(Math.abs(point.value) / maximum) * 100}%`, animationDelay:`${Math.min(i * 28, 250)}ms`}} /></div>
                 <span>{chartDays === 7 || i % 5 === 0 ? point.label : "\u00a0"}</span>
               </div>
             ))}
@@ -144,8 +147,8 @@ export default function Dashboard() {
         </section>
         <section className="desk-panel desk-collections">
           <h2>Payment breakdown</h2>
-          <p>Recorded collections</p>
-          <div className="desk-donut" key={`${end}-${days}`} style={{background:collections > 0 ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
+          <p>Net collections by payment method</p>
+          <div className="desk-donut" key={`${end}-${days}`} style={{background:collections > 0 && methods.every(({ amount }) => amount >= 0) ? `conic-gradient(${segments.join(", ")})` : "var(--desk-line)"}}>
             <div><span>Total</span><strong>{fmtMoney(collections)}</strong></div>
           </div>
           <dl className="desk-payments">
@@ -166,7 +169,7 @@ export default function Dashboard() {
             { key:"customer", heading:"Customer", cell:(entry) => <Link className="desk-customer" href={`/treatments/#receipt-${entry.id}`}><span aria-hidden="true">{entry.clientName.slice(0, 1)}</span>{entry.clientName}</Link> },
             { key:"service", heading:"Service", cell:(entry) => entry.service },
             { key:"date", heading:"Date", cell:(entry) => fmtDate(businessDate(entry.date)) },
-            { key:"method", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span> },
+            { key:"method", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod && !entry.voided ? " desk-paid" : ""}`}>{entry.voided ? "Voided" : entry.paymentMethod || "Unrecorded"}</span> },
             { key:"total", heading:"Amount", align:"right", cell:(entry) => fmtMoney(treatNet(entry)) },
           ]}
         />

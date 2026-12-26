@@ -169,7 +169,7 @@ export default function Clients() {
     treatments.filter((t) => t.clientId === id);
 
   const totalSpent = (id: string) =>
-    clientTreatments(id).reduce((s, t) => s + treatNet(t), 0);
+    clientTreatments(id).filter((entry) => !entry.voided).reduce((s, t) => s + treatNet(t), 0);
 
   const lastVisit = (id: string): string => {
     const list = clientTreatments(id);
@@ -383,7 +383,7 @@ export default function Clients() {
                     { key:"items", heading:"Services & products", cell:(entry) => <>{entry.service}{treatItems(entry).map((item, index) => <div key={index}>{item.name} × {item.qty}</div>)}</> },
                     { key:"method", heading:"Payment", cell:(entry) => <span className={`desk-payment-tag${entry.paymentMethod ? " desk-paid" : ""}`}>{entry.paymentMethod || "Unrecorded"}</span> },
                     { key:"amount", heading:"Amount", align:"right", cell:(entry) => fmtMoney(treatNet(entry)) },
-                    { key:"receipt", heading:"Receipt", align:"right", cell:(entry) => <Link href={`/treatments/#receipt-${entry.id}`} className="desk-table-action">{entry.receipt?.number ?? "View entry"} <ArrowUpRight size={14} aria-hidden="true" /></Link> },
+                    { key:"receipt", heading:"Receipt", align:"right", cell:(entry) => <Link href={`/treatments/#receipt-${entry.id}`} className="desk-table-action">{entry.receipt?.number ?? "View entry"}{entry.voided && " · Voided"} <ArrowUpRight size={14} aria-hidden="true" /></Link> },
                   ]}
                 />
               </>

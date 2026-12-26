@@ -1,7 +1,7 @@
 "use client";
 
 import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 
 import { useState } from "react";
 import {
@@ -63,7 +63,7 @@ export default function Services() {
     e.preventDefault();
     if (!form.name.trim()) return;
     const price = parseFloat(form.price) || 0;
-    const deductQty = parseFloat(form.deductQty) || 0;
+    const deductQty = form.linkedStockId ? Number(form.deductQty) : 0;
     if (editing) {
       servicesStore.write(
         services.map((s) =>
@@ -127,7 +127,7 @@ export default function Services() {
             ))}
           </select>
           <button className="btn" onClick={openAdd}>
-            + Add Service
+            <Plus size={16} aria-hidden="true" /> Add Service
           </button>
         </div>
       </div>

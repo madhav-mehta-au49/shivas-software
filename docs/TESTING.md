@@ -23,3 +23,12 @@ Static build and device checks are pending implementation.
 4. Choose New Checkout. Find a sample customer or add a fictional customer with optional mobile and birthday. Add a haircut, beard trim and shampoo, select UPI and save. On untouched fixtures this is ₹650 and leaves two shampoo bottles.
 5. Open the numbered receipt from Customer history, reload it, and try Print / Save as PDF. Check the dashboard collection total and the stock balance. Create another checkout for the same customer today and verify a distinct receipt number.
 6. Try a discount above the subtotal, then use the quantity control to exceed available stock. Save should show an error and retain the draft without making a receipt or deducting stock.
+
+## Phase 3 review checklist
+
+1. Open Stock & Purchases. Create a demo product with zero opening stock and a ₹350 retail price. Use Restock to receive ten units at ₹200 each. Verify ten units in inventory and ₹2,000 in Purchase history.
+2. Sell one unit at Checkout. Verify a ₹350 receipt, nine units in stock, a checkout movement, and a ₹150 increase in estimated profit before expenses.
+3. Use Void receipt with a reason. Reopen the receipt after reloading. Verify the void status and reason, ten units in stock, one restoring movement, and collections reversed on the void date. The original amount remains visible on the receipt.
+4. Record a stock adjustment of −1 with a reason. Verify the nine-unit balance and the reason in Stock movements. Try an adjustment below zero and confirm it is blocked.
+5. Edit a service price, then open an older receipt containing that service and check its original amount. Start a new checkout to check the new price.
+6. Record a backdated operating expense, then select that date under Specific day on Dashboard. Check the expense and switch back to Today. Confirm the expense did not create a purchase or stock movement.

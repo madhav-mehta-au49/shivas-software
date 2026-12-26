@@ -1,13 +1,13 @@
 "use client";
 
 import { DeskDataTable, DeskRowActions } from "@/components/ui/datatable-1";
-import { Minus, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
+import { ListPlus, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { useState } from "react";
 import {
   stockStore,
   restocksStore,
-  uid,
+  adjustmentsStore, adjustStock, businessDate, receiveStock, removeUnusedStock, retailPrice, saveStockItem, todayISO, treatmentsStore,
   fmtMoney,
   fmtDate,
   daysToExpiry,
@@ -23,6 +23,7 @@ const emptyForm = {
   minQuantity: "5",
   unit: "pcs",
   purchasePrice: "",
+  retailPrice: "",
   supplier: "",
   expiryDate: "",
 };
@@ -40,6 +41,11 @@ const CATEGORIES = [
 export default function Stock() {
   const stock = useStore(stockStore);
   const restocks = useStore(restocksStore);
+  const adjustments = useStore(adjustmentsStore);
+  const treatments = useStore(treatmentsStore);
+  const [error, setError] = useState("");
+  const [adjustFor, setAdjustFor] = useState<StockItem | null>(null);
+  const [adjustment, setAdjustment] = useState({ delta: "", reason: "" });
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<StockItem | null>(null);
@@ -58,12 +64,14 @@ export default function Stock() {
   const [catFilter, setCatFilter] = useState("All");
 
   function openAdd() {
+    setError("");
     setEditing(null);
     setForm(emptyForm);
     setOpen(true);
   }
 
   function openEdit(s: StockItem) {
+    setError("");
     setEditing(s);
     setForm({
       name: s.name,
@@ -72,6 +80,7 @@ export default function Stock() {
       minQuantity: String(s.minQuantity),
       unit: s.unit,
       purchasePrice: String(s.purchasePrice),
+      retailPrice: String(retailPrice(s) ?? ""),
       supplier: s.supplier || "",
       expiryDate: s.expiryDate ? s.expiryDate.slice(0, 10) : "",
     });
@@ -80,65 +89,37 @@ export default function Stock() {
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.name.trim()) return;
-    const qty = parseFloat(form.quantity) || 0;
-    const min = parseFloat(form.minQuantity) || 0;
-    if (editing) {
-      stockStore.write(
-        stock.map((s) =>
-          s.id === editing.id
-            ? {
-                ...s,
-                name: form.name.trim(),
-                category: form.category,
-                quantity: qty,
-                minQuantity: min,
-                unit: form.unit || "pcs",
-                purchasePrice: parseFloat(form.purchasePrice) || 0,
-                supplier: form.supplier.trim(),
-                expiryDate: form.expiryDate,
-              }
-            : s
-        )
-      );
-    } else {
-      const item: StockItem = {
-        id: uid(),
-        name: form.name.trim(),
-        category: form.category,
-        quantity: qty,
-        minQuantity: min,
-        unit: form.unit || "pcs",
-        purchasePrice: parseFloat(form.purchasePrice) || 0,
+    try {
+      saveStockItem({
+        ...form, quantity: Number(form.quantity), minQuantity: Number(form.minQuantity),
+        unit: form.unit.trim() || "pcs", purchasePrice: Number(form.purchasePrice),
+        retailPrice: Number(form.retailPrice),
         supplier: form.supplier.trim(),
-        expiryDate: form.expiryDate,
-        createdAt: new Date().toISOString(),
-      };
-      stockStore.write([...stock, item]);
+      }, editing?.id);
+      setOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save. Try again.");
     }
-    setOpen(false);
   }
 
   function remove(id: string) {
-    if (!confirm("Delete this stock item?")) return;
-    stockStore.write(stock.filter((s) => s.id !== id));
-  }
-
-  function setQty(id: string, delta: number) {
-    stockStore.write(
-      stock.map((s) =>
-        s.id === id ? { ...s, quantity: Math.max(0, s.quantity + delta) } : s
-      )
-    );
+    if (!confirm("Delete this unused stock item?")) return;
+    setError("");
+    try {
+      removeUnusedStock(id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete. Try again.");
+    }
   }
 
   function openRestock(s: StockItem) {
+    setError("");
     setRestockFor(s);
     setRestockForm({
       quantity: "",
       supplier: s.supplier || "",
-      unitCost: String(s.purchasePrice || ""),
-      date: new Date().toISOString().slice(0, 10),
+      unitCost: String(s.purchasePrice),
+      date: todayISO(),
       note: "",
     });
   }
@@ -146,42 +127,49 @@ export default function Stock() {
   function saveRestock(e: React.FormEvent) {
     e.preventDefault();
     if (!restockFor) return;
-    const qty = parseFloat(restockForm.quantity) || 0;
-    if (qty <= 0) return;
-    const unitCost = parseFloat(restockForm.unitCost) || 0;
-    const supplier = restockForm.supplier.trim();
-
-    // increment stock + update default supplier/price
-    stockStore.write(
-      stock.map((s) =>
-        s.id === restockFor.id
-          ? {
-              ...s,
-              quantity: s.quantity + qty,
-              supplier: supplier || s.supplier,
-              purchasePrice: unitCost || s.purchasePrice,
-            }
-          : s
-      )
-    );
-
-    restocksStore.write([
-      ...restocks,
-      {
-        id: uid(),
-        stockId: restockFor.id,
-        itemName: restockFor.name,
-        supplier,
-        quantity: qty,
-        unitCost,
-        date: restockForm.date || new Date().toISOString().slice(0, 10),
-        note: restockForm.note.trim(),
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    setRestockFor(null);
+    try {
+      receiveStock({
+        ...restockForm, stockId: restockFor.id,
+        quantity: Number(restockForm.quantity), unitCost: Number(restockForm.unitCost),
+      });
+      setRestockFor(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to record the purchase. Try again.");
+    }
   }
+
+  function saveAdjustment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adjustFor) return;
+    try {
+      adjustStock(adjustFor.id, Number(adjustment.delta), adjustment.reason);
+      setAdjustFor(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to adjust stock. Try again.");
+    }
+  }
+
+  const itemName = (id: string) => stock.find((item) => item.id === id)?.name ?? "Previous stock item";
+  const movements = [
+    ...restocks.map((entry) => ({
+      id: `purchase-${entry.id}`, date: entry.date, timestamp: entry.createdAt,
+      name: entry.itemName, kind: "Purchase", delta: entry.quantity, detail: entry.supplier,
+    })),
+    ...adjustments.map((entry) => ({
+      id: `adjustment-${entry.id}`, date: businessDate(entry.createdAt), timestamp: entry.createdAt,
+      name: entry.itemName, kind: "Adjustment", delta: entry.delta, detail: entry.reason,
+    })),
+    ...treatments.flatMap((entry) => entry.receipt?.stockDeductions.flatMap((line) => {
+      const name = line.itemName ?? itemName(line.productId);
+      const detail = entry.receipt!.number;
+      const deduction = { id: `sale-${entry.id}-${line.productId}`, date: businessDate(entry.date),
+        timestamp: entry.receipt!.createdAt, name, kind: "Checkout", delta: -line.quantity, detail };
+      return entry.voided ? [deduction, {
+        ...deduction, id: `void-${entry.id}-${line.productId}`, date: businessDate(entry.voided.at),
+        timestamp: entry.voided.at, kind: "Void", delta: line.quantity, detail: `${detail} · ${entry.voided.reason}`,
+      }] : [deduction];
+    }) ?? []),
+  ].sort((a, b) => b.date.localeCompare(a.date) || b.timestamp.localeCompare(a.timestamp));
 
   const lowStock = stock.filter((s) => s.quantity <= s.minQuantity);
   const stockValue = stock.reduce((s, i) => s + i.quantity * i.purchasePrice, 0);
@@ -231,11 +219,12 @@ export default function Stock() {
             ))}
           </select>
           <button className="btn" onClick={openAdd}>
-            + Add Item
+            <Plus size={16} aria-hidden="true" /> Add Item
           </button>
         </div>
       </div>
 
+      {!open && !restockFor && !adjustFor && error && <p className="alert alert-red" role="alert">{error}</p>}
       {lowStock.length > 0 && (
         <div className="alert alert-red">
           <span className="badge badge-red">{lowStock.length}</span>
@@ -269,13 +258,18 @@ export default function Stock() {
           { key:"category", heading:"Category", cell:(item) => item.category },
           { key:"quantity", heading:"Qty", cell:(item) => `${item.quantity} ${item.unit}` },
           { key:"threshold", heading:"Alert at", cell:(item) => `${item.minQuantity} ${item.unit}` },
+          { key:"cost", heading:"Avg. cost", align:"right", cell:(item) => fmtMoney(item.purchasePrice) },
+          { key:"retail", heading:"Retail price", align:"right", cell:(item) => retailPrice(item) ? fmtMoney(retailPrice(item)!) : "—" },
           { key:"supplier", heading:"Supplier", cell:(item) => item.supplier || "—" },
           { key:"expiry", heading:"Expiry", cell:expiryBadge },
           { key:"status", heading:"Status", cell:(item) => item.quantity <= item.minQuantity ? <span className="badge badge-amber">Low stock</span> : <span className="desk-payment-tag desk-paid">In stock</span> },
           { key:"actions", heading:"Actions", align:"right", cell:(item) => <DeskRowActions label={item.name} actions={[
             {label:"Restock",icon:PackagePlus,onSelect:()=>openRestock(item)},
-            {label:"Remove 1",icon:Minus,onSelect:()=>setQty(item.id,-1)},
-            {label:"Add 1",icon:Plus,onSelect:()=>setQty(item.id,1)},
+            {label:"Adjust stock",icon:ListPlus,onSelect:()=>{
+              setError("");
+              setAdjustment({ delta: "", reason: "" });
+              setAdjustFor(item);
+            }},
             {label:"Edit",icon:Pencil,onSelect:()=>openEdit(item)},
             {label:"Delete",icon:Trash2,danger:true,onSelect:()=>remove(item.id)},
           ]} /> },
@@ -298,10 +292,42 @@ export default function Stock() {
         />
       </div>
 
-      {/* Add / edit stock item */}
+      <div className="checkout-recent">
+        <DeskDataTable title="Stock movements" rows={movements} rowKey={(entry) => entry.id}
+          searchPlaceholder="Search stock movements"
+          matches={(entry, query) => `${entry.name} ${entry.kind} ${entry.detail}`.toLowerCase().includes(query)}
+          emptyMessage="No stock movements recorded yet."
+          columns={[
+            { key:"date", heading:"Date", cell:(entry) => fmtDate(entry.date) },
+            { key:"item", heading:"Item", cell:(entry) => <strong>{entry.name}</strong> },
+            { key:"type", heading:"Type", cell:(entry) => <span className="desk-payment-tag">{entry.kind}</span> },
+            { key:"change", heading:"Change", align:"right", cell:(entry) => `${entry.delta > 0 ? "+" : ""}${entry.delta}` },
+            { key:"detail", heading:"Details", cell:(entry) => entry.detail || "—" },
+          ]}
+        />
+      </div>
+
+      <Modal open={adjustFor !== null} onClose={() => { setAdjustFor(null); setError(""); }}
+        title={`Adjust stock — ${adjustFor?.name ?? ""}`}>
+        <form onSubmit={saveAdjustment}>
+          <div className="form-grid">
+            <Field label="Quantity change">
+              <input required type="number" step="1" placeholder="e.g. -2"
+                value={adjustment.delta} onChange={(e) => setAdjustment({ ...adjustment, delta: e.target.value })} />
+            </Field>
+            <Field label="Reason">
+              <input required placeholder="e.g. Two damaged bottles" value={adjustment.reason}
+                onChange={(e) => setAdjustment({ ...adjustment, reason: e.target.value })} />
+            </Field>
+          </div>
+          {error && <p className="alert alert-red" role="alert">{error}</p>}
+          <div className="form-actions"><button type="submit" className="btn">Save Adjustment</button></div>
+        </form>
+      </Modal>
+
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => { setOpen(false); setError(""); }}
         title={editing ? "Edit Stock Item" : "Add Stock Item"}
       >
         <form onSubmit={save}>
@@ -326,12 +352,13 @@ export default function Stock() {
                 ))}
               </select>
             </Field>
-            <Field label="Quantity *">
+            <Field label={editing ? "Current quantity" : "Opening quantity"}>
               <input
                 required
                 type="number"
                 min="0"
                 step="1"
+                readOnly={!!editing}
                 value={form.quantity}
                 onChange={(e) => setForm({ ...form, quantity: e.target.value })}
                 placeholder="0"
@@ -350,20 +377,26 @@ export default function Stock() {
             </Field>
             <Field label="Unit">
               <input
+                readOnly={!!editing}
                 value={form.unit}
                 onChange={(e) => setForm({ ...form, unit: e.target.value })}
                 placeholder="pcs / bottle / pack"
               />
             </Field>
-            <Field label="Purchase Price (₹)">
+            <Field label={editing ? "Average unit cost (₹)" : "Opening unit cost (₹)"}>
               <input
                 type="number"
                 min="0"
                 step="0.01"
+                readOnly={!!editing}
                 value={form.purchasePrice}
                 onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
                 placeholder="0"
               />
+            </Field>
+            <Field label="Retail price (₹) · 0 disables sale">
+              <input type="number" min="0" step="0.01" value={form.retailPrice}
+                onChange={(e) => setForm({ ...form, retailPrice: e.target.value })} />
             </Field>
             <Field label="Supplier">
               <input
@@ -380,8 +413,9 @@ export default function Stock() {
               />
             </Field>
           </div>
+          {error && <p className="alert alert-red" role="alert">{error}</p>}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
+            <button type="button" className="btn btn-ghost" onClick={() => { setOpen(false); setError(""); }}>
               Cancel
             </button>
             <button type="submit" className="btn">
@@ -394,7 +428,7 @@ export default function Stock() {
       {/* Restock modal */}
       <Modal
         open={restockFor !== null}
-        onClose={() => setRestockFor(null)}
+        onClose={() => { setRestockFor(null); setError(""); }}
         title={`Restock — ${restockFor?.name ?? ""}`}
       >
         <form onSubmit={saveRestock}>
@@ -415,6 +449,7 @@ export default function Stock() {
                 type="number"
                 min="0"
                 step="0.01"
+                required
                 value={restockForm.unitCost}
                 onChange={(e) => setRestockForm({ ...restockForm, unitCost: e.target.value })}
                 placeholder="0"
@@ -422,6 +457,7 @@ export default function Stock() {
             </Field>
             <Field label="Supplier">
               <input
+                required
                 value={restockForm.supplier}
                 onChange={(e) => setRestockForm({ ...restockForm, supplier: e.target.value })}
                 placeholder="Supplier name"
@@ -430,6 +466,8 @@ export default function Stock() {
             <Field label="Date">
               <input
                 type="date"
+                required
+                max={todayISO()}
                 value={restockForm.date}
                 onChange={(e) => setRestockForm({ ...restockForm, date: e.target.value })}
               />
@@ -442,8 +480,9 @@ export default function Stock() {
               />
             </Field>
           </div>
+          {error && <p className="alert alert-red" role="alert">{error}</p>}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setRestockFor(null)}>
+            <button type="button" className="btn btn-ghost" onClick={() => { setRestockFor(null); setError(""); }}>
               Cancel
             </button>
             <button type="submit" className="btn">
